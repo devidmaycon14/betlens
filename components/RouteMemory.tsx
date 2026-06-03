@@ -45,7 +45,7 @@ export function RouteMemory() {
     sessionStorage.removeItem(INTERNAL_NAV_KEY);
 
     if (pathname === '/' && !internalNavigation && !alreadyRestored) {
-      const lastPage = localStorage.getItem(LAST_PAGE_KEY);
+      const lastPage = sessionStorage.getItem(LAST_PAGE_KEY);
       if (isSafePath(lastPage) && lastPage !== '/' && lastPage !== currentPath) {
         sessionStorage.setItem(RESTORED_KEY, '1');
         router.replace(lastPage);
@@ -54,7 +54,7 @@ export function RouteMemory() {
     }
 
     if (isSafePath(currentPath)) {
-      localStorage.setItem(LAST_PAGE_KEY, currentPath);
+      sessionStorage.setItem(LAST_PAGE_KEY, currentPath);
     }
   }, [pathname, router, searchParams]);
 

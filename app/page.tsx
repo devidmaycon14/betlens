@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BetLensShell } from '@/components/BetLensShell';
-import { countryLabels, games as dayGames, type Game } from '@/app/data/games';
+import { countryLabels, type Game } from '@/app/data/games';
 
 const MATCH_DURATION_MS = 130 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -108,6 +108,9 @@ function getCountdownText(game: Game, nowMs: number) {
 
 export default function HomePage() {
   const [nowMs, setNowMs] = useState(0);
+  const [pocketGames, setPocketGames] = useState<Game[]>([]);
+  const [dashboardLoaded, setDashboardLoaded] = useState(false);
+  const [selectedDashboardDate, setSelectedDashboardDate] = useState('today');
 
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
@@ -117,14 +120,95 @@ export default function HomePage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    const readSelectedDate = () => {
+      if (typeof window === 'undefined') return 'today';
+
+      try {
+        const stored = window.localStorage.getItem('betlens:shell:selected-date');
+        return stored ? JSON.parse(stored) : 'today';
+      } catch {
+        return 'today';
+      }
+    };
+
+    setSelectedDashboardDate(readSelectedDate());
+
+    const handleDateChange = (event: Event) => {
+      const nextDate = (event as CustomEvent<string>).detail || readSelectedDate();
+      setSelectedDashboardDate(nextDate);
+    };
+
+    window.addEventListener('betlens:date-change', handleDateChange);
+    window.addEventListener('storage', handleDateChange);
+
+    return () => {
+      window.removeEventListener('betlens:date-change', handleDateChange);
+      window.removeEventListener('storage', handleDateChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const queryDate = encodeURIComponent(selectedDashboardDate || 'today');
+
+    fetch('/api/dashboard?date=' + queryDate, { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : Promise.reject()))
+      .then((data: { games?: Game[] }) => {
+        if (active && Array.isArray(data.games)) {
+          setPocketGames(data.games);
+          setDashboardLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setPocketGames([]);
+          setDashboardLoaded(true);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedDashboardDate]);
+
+  const dashboardGames = pocketGames;
+
   const visibleGames = useMemo(() => {
-    const activeGames = dayGames.filter((game) => !isFinished(game, nowMs));
-    return activeGames.length ? activeGames : dayGames;
-  }, [nowMs]);
+    const activeGames = dashboardGames.filter((game) => !isFinished(game, nowMs));
+    return activeGames;
+  }, [dashboardGames, nowMs]);
 
   const featuredGame = useMemo(() => {
-    return [...visibleGames].sort((a, b) => getPriority(a, nowMs) - getPriority(b, nowMs))[0] || dayGames[0];
+    return [...visibleGames].sort((a, b) => getPriority(a, nowMs) - getPriority(b, nowMs))[0];
   }, [nowMs, visibleGames]);
+
+  if (!featuredGame) {
+    return (
+      <BetLensShell title="Dashboard" subtitle="Jogos do dia com destaque automático e leitura premium BetLens.">
+        <section style={{
+          marginTop: 16,
+          border: '1px solid rgba(30, 232, 139, 0.25)',
+          borderRadius: 18,
+          padding: 24,
+          background: 'linear-gradient(135deg, rgba(7, 25, 38, 0.96), rgba(3, 10, 18, 0.98))'
+        }}>
+          <span style={{ color: '#e5d36a', fontSize: 11, fontWeight: 900, textTransform: 'uppercase' }}>
+            Radar BetLens
+          </span>
+          <h2 style={{ margin: '8px 0', fontSize: 24 }}>Nenhum jogo atual nesta data</h2>
+          <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
+            Os jogos antigos continuam salvos no PocketBase para estatísticas, mas não entram mais como oportunidade atual.
+          </p>
+          {!dashboardLoaded ? (
+            <p style={{ margin: '12px 0 0', color: '#e5d36a', fontWeight: 800 }}>
+              Conferindo conexão com o PocketBase...
+            </p>
+          ) : null}
+        </section>
+      </BetLensShell>
+    );
+  }
 
   const liveGames = visibleGames.filter((game) => String(game.status ?? '').toUpperCase() === 'LIVE');
   const nextGames = visibleGames.filter((game) => String(game.status ?? '').toUpperCase() !== 'LIVE');
@@ -140,7 +224,7 @@ export default function HomePage() {
 
         <div className="hero-main">
           <div className="team-card">
-            <img src={featuredGame.homeLogo} alt={featuredGame.home} />
+            {featuredGame.homeLogo ? <img src={featuredGame.homeLogo} alt={featuredGame.home} /> : null}
             <h2>{featuredGame.home}</h2>
             <span className="opening-odd">{toNumber(featuredGame.oddHome)}</span>
           </div>
@@ -159,7 +243,7 @@ export default function HomePage() {
           </div>
 
           <div className="team-card">
-            <img src={featuredGame.awayLogo} alt={featuredGame.away} />
+            {featuredGame.awayLogo ? <img src={featuredGame.awayLogo} alt={featuredGame.away} /> : null}
             <h2>{featuredGame.away}</h2>
             <span className="opening-odd">{toNumber(featuredGame.oddAway)}</span>
           </div>
@@ -202,12 +286,12 @@ export default function HomePage() {
 
               <div className="game-teams">
                 <div>
-                  <img src={game.homeLogo} alt={game.home} />
+                  {game.homeLogo ? <img src={game.homeLogo} alt={game.home} /> : null}
                   <strong>{game.home}</strong>
                 </div>
                 <span>x</span>
                 <div>
-                  <img src={game.awayLogo} alt={game.away} />
+                  {game.awayLogo ? <img src={game.awayLogo} alt={game.away} /> : null}
                   <strong>{game.away}</strong>
                 </div>
               </div>
@@ -258,15 +342,13 @@ export default function HomePage() {
           color: var(--bl-green);
           background: rgba(30, 232, 139, 0.08);
         }
-
         .hero-main {
           margin-top: 14px;
           display: grid;
-          grid-template-columns: minmax(220px, 1fr) 260px minmax(220px, 1fr);
+          grid-template-columns: minmax(220px, 1fr) minmax(270px, 300px) minmax(220px, 1fr);
           gap: 18px;
           align-items: stretch;
         }
-
         .team-card,
         .match-center {
           min-height: 190px;
@@ -278,6 +360,9 @@ export default function HomePage() {
           align-items: center;
           justify-content: center;
           text-align: center;
+          box-shadow:
+            0 0 0 1px rgba(229, 211, 106, 0.06) inset,
+            0 18px 44px rgba(0, 0, 0, 0.18);
         }
 
         .team-card img {
@@ -291,6 +376,11 @@ export default function HomePage() {
           margin: 12px 0 10px;
           font-size: 19px;
           font-weight: 950;
+          line-height: 1.05;
+          max-width: 92%;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
 
         .opening-odd {
@@ -308,38 +398,68 @@ export default function HomePage() {
         }
 
         .match-center {
+          display: grid;
+          grid-template-rows: auto auto auto 1fr auto;
+          align-items: center;
+          justify-items: center;
           gap: 8px;
+          min-width: 0;
+          padding: 14px 16px 16px;
+          justify-content: stretch;
+          overflow: hidden;
         }
 
         .league-pill {
-          max-width: 220px;
-          border: 1px solid rgba(229, 211, 106, 0.35);
-          border-radius: 999px;
-          padding: 7px 12px;
+          width: 100%;
+          max-width: 238px;
+          min-height: 44px;
+          height: auto;
+          border: 1px solid rgba(229, 211, 106, 0.48);
+          border-radius: 15px;
+          padding: 7px 10px;
           color: var(--bl-gold);
           background: rgba(229, 211, 106, 0.08);
-          font-size: 11px;
+          font-size: 10px;
+          line-height: 1.13;
           font-weight: 950;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          white-space: normal;
+          overflow: visible;
+          text-overflow: clip;
+          text-align: center;
+          overflow-wrap: break-word;
+          word-break: normal;
+          flex: 0 0 auto;
         }
 
         .match-center > strong {
-          font-size: 28px;
+          font-size: 24px;
           line-height: 1;
           font-weight: 950;
+          flex: 0 0 auto;
         }
 
         .match-center small {
           color: var(--bl-muted);
           font-size: 11px;
+          line-height: 1.15;
           font-weight: 900;
+          max-width: 170px;
+          min-height: 26px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          flex: 0 0 auto;
         }
 
         .vs {
           font-size: 24px;
+          line-height: 1;
           font-weight: 950;
+          flex: 0 0 auto;
         }
 
         .analysis-btn,
@@ -381,9 +501,30 @@ export default function HomePage() {
             0 16px 34px rgba(30, 232, 139, 0.24),
             0 0 36px rgba(229, 211, 106, 0.18);
         }
-
         .analysis-btn {
-          padding: 10px 22px;
+          width: 100%;
+          max-width: 238px;
+          height: 44px;
+          padding: 0 18px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          justify-self: center;
+          align-self: end;
+          flex: 0 0 auto;
+        }
+        .match-center :global(a.dashboard-premium-btn.analysis-btn) {
+          width: 100% !important;
+          max-width: 238px !important;
+          height: 44px !important;
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          justify-self: center !important;
+          align-self: end !important;
+          padding: 0 18px !important;
+          color: #02130b !important;
+          text-align: center !important;
         }
 
         .hero-odds {

@@ -456,3 +456,27 @@ b {
     0 0 38px rgba(255, 48, 72, 0.2) !important;
 }
 /* End BetLens live analyze button global */
+
+/* Logo BetLens fixo: Bet e Lens sempre no mesmo tamanho. */
+.brand .logo {
+  display: inline-flex !important;
+  align-items: baseline !important;
+  white-space: nowrap !important;
+  font-size: 36px !important;
+  line-height: 1 !important;
+  font-weight: 950 !important;
+  letter-spacing: 0 !important;
+}
+
+.brand .logo .logo-white,
+.brand .logo .logo-green {
+  display: inline-block !important;
+  font-size: 36px !important;
+  line-height: 1 !important;
+  font-weight: 950 !important;
+}
+
+.brand .logo .logo-green {
+  color: var(--bl-green) !important;
+}
+

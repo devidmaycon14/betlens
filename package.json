@@ -7,12 +7,21 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "repair:analisar": "node \"C:\\\\Users\\\\Jone\\\\Documents\\\\Codex\\\\2026-05-29\\\\files-mentioned-by-the-user-photo\\\\proteger-rota-analisar-betlens.js\""
+    "repair:analisar": "node \"C:\\\\Users\\\\Jone\\\\Documents\\\\Codex\\\\2026-05-29\\\\files-mentioned-by-the-user-photo\\\\proteger-rota-analisar-betlens.js\"",
+    "pb:import": "node scripts/pocketbase/import-xlsx.mjs",
+    "pb:seed": "node scripts/pocketbase/seed-local-json.mjs",
+    "api:inspect": "node scripts/api/inspect-provider.mjs",
+    "api:sync": "node scripts/api/sync-provider.mjs",
+    "pb:import-bet365-csv": "node scripts/pocketbase/import-bet365-csv.mjs",
+    "api:sync-upcoming": "node scripts/api/sync-upcoming-provider.mjs",
+    "api:sync-history": "node scripts/api/sync-history-for-upcoming.mjs"
   },
   "dependencies": {
     "next": "16.2.6",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "pocketbase": "^0.26.2",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

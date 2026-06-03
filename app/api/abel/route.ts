@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { findGameById } from '@/app/data/games';
 
 function readStatPercent(game: any, labels: string[], fallback: number) {
   for (const group of game.statGroups || []) {
@@ -11,20 +10,20 @@ function readStatPercent(game: any, labels: string[], fallback: number) {
       }
     }
   }
-  return fallback;
+  return 0;
 }
 
 function buildLocalAnswer(game: any, question: string) {
   const homeOdd = Number(game.oddHome || 0);
   const drawOdd = Number(game.oddDraw || 0);
   const awayOdd = Number(game.oddAway || 0);
-  const homeWin = readStatPercent(game, ['vitoria ' + String(game.home).toLowerCase(), 'vitória ' + String(game.home).toLowerCase()], 56);
-  const draw = readStatPercent(game, ['empate'], 25);
-  const awayWin = readStatPercent(game, ['vitoria ' + String(game.away).toLowerCase(), 'vitória ' + String(game.away).toLowerCase()], 19);
-  const over15 = readStatPercent(game, ['over 1.5'], 78);
-  const over25 = readStatPercent(game, ['over 2.5'], 55);
-  const btts = readStatPercent(game, ['ambas', 'btts'], 52);
-  const confidence = readStatPercent(game, ['confianca', 'confiança'], 84);
+  const homeWin = readStatPercent(game, ['vitoria ' + String(game.home).toLowerCase(), 'vitória ' + String(game.home).toLowerCase()], 0);
+  const draw = readStatPercent(game, ['empate'], 0);
+  const awayWin = readStatPercent(game, ['vitoria ' + String(game.away).toLowerCase(), 'vitória ' + String(game.away).toLowerCase()], 0);
+  const over15 = readStatPercent(game, ['over 1.5'], 0);
+  const over25 = readStatPercent(game, ['over 2.5'], 0);
+  const btts = readStatPercent(game, ['ambas', 'btts'], 0);
+  const confidence = readStatPercent(game, ['confianca', 'confiança'], 0);
   const favorite = homeWin >= awayWin ? game.home : game.away;
   const favoriteOdd = favorite === game.home ? homeOdd : awayOdd;
   const favoriteChance = favorite === game.home ? homeWin : awayWin;
@@ -82,7 +81,15 @@ export async function POST(request: Request) {
     const question = String(body?.question || '').trim() || 'Faça uma análise geral deste jogo.';
     const gameId = String(body?.gameId || '').trim();
     const localContext = String(body?.localContext || '').slice(0, 8000);
-    const game = findGameById(gameId);
+    const game = body?.game || null;
+
+    if (!game || !game.home || !game.away) {
+      return NextResponse.json({
+        answer: 'Ainda nao tenho dados reais suficientes desta partida para responder sem usar informacao simulada.',
+        mode: 'no-data',
+        sources: [],
+      });
+    }
 
     if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json({

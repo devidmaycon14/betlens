@@ -4,3 +4,12 @@ node_modules
 .env.local
 dist
 build
+
+# PocketBase local runtime/data
+pocketbase/pocketbase.exe
+pocketbase/pb_data/
+pocketbase/pb_public/
+pocketbase/*.zip
+
+# local logs
+*.log

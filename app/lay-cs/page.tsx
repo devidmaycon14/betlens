@@ -55,83 +55,7 @@ const xScoreGroups = [
   { title: 'VITÓRIA VISITANTE', tone: 'away', scores: ['0 x 1', '0 x 2', '1 x 2', '0 x 3', '1 x 3', '2 x 3', 'Outra vitória visitante'] },
 ];
 
-const layExtraGames = [
-  {
-    id: 'porto-braga-laycs',
-    league: 'Liga Portugal',
-    country: 'Portugal',
-    home: 'Porto',
-    away: 'Braga',
-    homeLogo: 'https://crests.football-data.org/503.png',
-    awayLogo: 'https://crests.football-data.org/5613.png',
-    time: '17:45',
-    countdown: '03:10:00',
-    oddHome: '1.72',
-    oddDraw: '3.55',
-    oddAway: '4.80',
-    status: 'PRE' as const,
-    tag: 'Jogo de Liga.',
-    insights: [
-      { type: 'green' as const, title: 'Mandante forte!', text: 'Porto costuma iniciar pressionando em casa.' },
-      { type: 'yellow' as const, title: 'Visitante competitivo!', text: 'Braga pode criar perigo em transições.' },
-    ],
-    statGroups: [
-      { title: 'Probabilidades Match Odds', rows: [['Vitória Porto', '58%'], ['Empate', '24%'], ['Vitória Braga', '18%'], ['Confiança da leitura', '83/100']] },
-      { title: 'Mercados de Gols', rows: [['Over 1.5 gols', '78%'], ['Over 2.5 gols', '54%'], ['Ambas marcam', '51%'], ['Gol no 2 tempo', '69%']] },
-      { title: 'Força Recente', rows: [['Mandante em casa', 'Alta'], ['Visitante fora', 'Média'], ['Pressão ofensiva', 'Forte'], ['Risco de zebra', 'Médio']] },
-    ],
-  },
-  {
-    id: 'psg-lyon-laycs',
-    league: 'Ligue 1',
-    country: 'France',
-    home: 'PSG',
-    away: 'Lyon',
-    homeLogo: 'https://crests.football-data.org/524.png',
-    awayLogo: 'https://crests.football-data.org/523.png',
-    time: '19:30',
-    countdown: '05:20:00',
-    oddHome: '1.48',
-    oddDraw: '4.30',
-    oddAway: '6.10',
-    status: 'PRE' as const,
-    tag: 'Jogo de Liga.',
-    insights: [
-      { type: 'green' as const, title: 'Favorito dominante!', text: 'PSG tem controle técnico e volume ofensivo.' },
-      { type: 'green' as const, title: 'Lay CS com proteção!', text: 'Odd alta no placar correto pode abrir oportunidade.' },
-    ],
-    statGroups: [
-      { title: 'Probabilidades Match Odds', rows: [['Vitória PSG', '66%'], ['Empate', '20%'], ['Vitória Lyon', '14%'], ['Confiança da leitura', '86/100']] },
-      { title: 'Mercados de Gols', rows: [['Over 1.5 gols', '85%'], ['Over 2.5 gols', '64%'], ['Ambas marcam', '48%'], ['Gol no 2 tempo', '75%']] },
-      { title: 'Força Recente', rows: [['Mandante em casa', 'Muito alta'], ['Visitante fora', 'Média baixa'], ['Pressão ofensiva', 'Muito forte'], ['Risco de zebra', 'Baixo']] },
-    ],
-  },
-  {
-    id: 'benfica-sporting-laycs',
-    league: 'Liga Portugal',
-    country: 'Portugal',
-    home: 'Benfica',
-    away: 'Sporting',
-    homeLogo: 'https://crests.football-data.org/1903.png',
-    awayLogo: 'https://crests.football-data.org/498.png',
-    time: '20:15',
-    countdown: '06:40:00',
-    oddHome: '2.12',
-    oddDraw: '3.25',
-    oddAway: '3.40',
-    status: 'PRE' as const,
-    tag: 'Clássico nacional.',
-    insights: [
-      { type: 'yellow' as const, title: 'Clássico equilibrado!', text: 'O placar correto tende a ser mais sensível ao momento.' },
-      { type: 'green' as const, title: 'Boa leitura ao vivo!', text: 'Pressão e finalizações podem confirmar o lay.' },
-    ],
-    statGroups: [
-      { title: 'Probabilidades Match Odds', rows: [['Vitória Benfica', '42%'], ['Empate', '30%'], ['Vitória Sporting', '28%'], ['Confiança da leitura', '78/100']] },
-      { title: 'Mercados de Gols', rows: [['Over 1.5 gols', '74%'], ['Over 2.5 gols', '49%'], ['Ambas marcam', '56%'], ['Gol no 2 tempo', '67%']] },
-      { title: 'Força Recente', rows: [['Mandante em casa', 'Alta'], ['Visitante fora', 'Alta'], ['Pressão ofensiva', 'Moderada'], ['Risco de zebra', 'Médio']] },
-    ],
-  },
-];
+const layExtraGames: typeof games = [];
 
 function scoreForIndex(index: number) {
   return targetScores[index % targetScores.length];
@@ -209,10 +133,10 @@ function buildCorrectScores(game: any): CorrectScoreRow[] {
   const homeOdd = Number(game?.oddHome || 2);
   const drawOdd = Number(game?.oddDraw || 3.4);
   const awayOdd = Number(game?.oddAway || 3.2);
-  const over15 = readPercent(game, ['over 1.5'], 76) / 100;
-  const over25 = readPercent(game, ['over 2.5'], 54) / 100;
-  const btts = readPercent(game, ['ambas', 'btts'], 52) / 100;
-  const confidence = readConfidence(game, 82) / 100;
+  const over15 = readPercent(game, ['over 1.5'], 0) / 100;
+  const over25 = readPercent(game, ['over 2.5'], 0) / 100;
+  const btts = readPercent(game, ['ambas', 'btts'], 0) / 100;
+  const confidence = readConfidence(game, 0) / 100;
 
   const homePower = Math.max(0.72, Math.min(2.75, 2.25 / Math.max(1.25, homeOdd)));
   const awayPower = Math.max(0.55, Math.min(2.25, 2.05 / Math.max(1.25, awayOdd)));
@@ -306,47 +230,6 @@ type LineupPlayer = {
   age: number;
 };
 
-const lineupNameBank: Record<string, string[]> = {
-  Arsenal: ['David Raya', 'William Saliba', 'Gabriel Magalhaes', 'Ben White', 'Declan Rice', 'Martin Odegaard', 'Bukayo Saka', 'Gabriel Martinelli', 'Kai Havertz', 'Leandro Trossard', 'Gabriel Jesus'],
-  Chelsea: ['Robert Sanchez', 'Reece James', 'Levi Colwill', 'Marc Cucurella', 'Moises Caicedo', 'Enzo Fernandez', 'Cole Palmer', 'Nicolas Jackson', 'Pedro Neto', 'Christopher Nkunku', 'Raheem Sterling'],
-  Barcelona: ['Marc-Andre ter Stegen', 'Jules Kounde', 'Pau Cubarsi', 'Alejandro Balde', 'Frenkie de Jong', 'Pedri', 'Gavi', 'Lamine Yamal', 'Raphinha', 'Robert Lewandowski', 'Ferran Torres'],
-  Valencia: ['Giorgi Mamardashvili', 'Thierry Correia', 'Cristhian Mosquera', 'Jose Gaya', 'Pepelu', 'Javi Guerra', 'Diego Lopez', 'Hugo Duro', 'Luis Rioja', 'Andre Almeida', 'Dimitri Foulquier'],
-  Milan: ['Mike Maignan', 'Theo Hernandez', 'Fikayo Tomori', 'Davide Calabria', 'Tijjani Reijnders', 'Yunus Musah', 'Rafael Leao', 'Christian Pulisic', 'Alvaro Morata', 'Samuel Chukwueze', 'Ismael Bennacer'],
-  Lazio: ['Ivan Provedel', 'Adam Marusic', 'Alessio Romagnoli', 'Nicolo Rovella', 'Matteo Guendouzi', 'Mattia Zaccagni', 'Felipe Anderson', 'Taty Castellanos', 'Luis Alberto', 'Pedro', 'Elseid Hysaj'],
-  Bayern: ['Manuel Neuer', 'Dayot Upamecano', 'Kim Min-jae', 'Joshua Kimmich', 'Leon Goretzka', 'Jamal Musiala', 'Leroy Sane', 'Harry Kane', 'Kingsley Coman', 'Alphonso Davies', 'Thomas Muller'],
-  Dortmund: ['Gregor Kobel', 'Nico Schlotterbeck', 'Mats Hummels', 'Julian Brandt', 'Emre Can', 'Karim Adeyemi', 'Donyell Malen', 'Sebastien Haller', 'Marcel Sabitzer', 'Ramy Bensebaini', 'Marco Reus'],
-};
-
-function buildLineupPlayers(team: string, seed: number): LineupPlayer[] {
-  const names = lineupNameBank[team] || [
-    'Goleiro Titular',
-    'Lateral Direito',
-    'Zagueiro Central',
-    'Lateral Esquerdo',
-    'Volante',
-    'Meia Central',
-    'Meia Ofensivo',
-    'Ponta Direita',
-    'Centroavante',
-    'Ponta Esquerda',
-    'Atacante',
-  ];
-  const positions: LineupPlayer['position'][] = ['G', 'D', 'D', 'D', 'M', 'M', 'M', 'A', 'A', 'A', 'A'];
-  const numbers = [1, 3, 5, 6, 8, 10, 11, 17, 19, 22, 27];
-
-  return names.slice(0, 11).map((name, index) => ({
-    number: numbers[index] || index + 1,
-    name,
-    rating: (6.45 + ((seed + index) % 8) * 0.13).toFixed(2).replace('.', ','),
-    position: positions[index] || 'M',
-    goals: index > 6 ? (seed + index) % 3 : index % 5 === 0 ? 1 : 0,
-    assists: index > 4 ? (seed + index + 1) % 4 : 0,
-    cards: index % 4 === 0 ? 1 : 0,
-    reds: index === 10 && seed % 2 === 0 ? 1 : 0,
-    age: 22 + ((seed + index * 3) % 14),
-  }));
-}
-
 function buildLineup(game: any, side: LineupTeamMode) {
   const teamName = side === 'home' ? game?.home : game?.away;
   const sourceLineups = game?.lineups;
@@ -355,9 +238,9 @@ function buildLineup(game: any, side: LineupTeamMode) {
 
   return {
     teamName,
-    source: hasOfficial ? (sourceLineups?.source || 'Sofascore/FotMob') : 'Provável',
-    status: hasOfficial ? 'Escalação oficial' : 'Aguardando escalação oficial',
-    players: hasOfficial ? officialPlayers : buildLineupPlayers(teamName, side === 'home' ? 2 : 7),
+    source: hasOfficial ? (sourceLineups?.source || 'Fonte oficial') : 'Aguardando dados reais',
+    status: hasOfficial ? 'Escalacao oficial' : 'Escalacao ainda nao disponivel',
+    players: hasOfficial ? officialPlayers : [],
   };
 }
 
@@ -365,90 +248,19 @@ type LastTeamMode = 'home' | 'away' | 'h2h';
 type LastScopeMode = 'Geral' | 'Casa' | 'Fora';
 
 function buildLastMatches(game: any, teamMode: LastTeamMode, scope: LastScopeMode) {
-  const home = game?.home || 'Mandante';
-  const away = game?.away || 'Visitante';
-  const rivals = ['Palmeiras', 'Estudiantes', 'Athletico PR', 'Vitoria', 'Cruzeiro', 'Botafogo', 'Santos', 'Gremio', 'Fluminense', 'Bragantino'];
-  const selectedTeam = teamMode === 'away' ? away : home;
-  const isH2h = teamMode === 'h2h';
-  const total = isH2h ? 8 : 12;
-
-  return Array.from({ length: total }, (_, index) => {
-    const day = String(Math.max(1, 27 - index * 3)).padStart(2, '0');
-    const homeSide = scope === 'Casa' || (scope === 'Geral' && index % 2 === 0);
-    const leftTeam = isH2h ? (index % 2 === 0 ? home : away) : homeSide ? selectedTeam : rivals[index % rivals.length];
-    const rightTeam = isH2h ? (index % 2 === 0 ? away : home) : homeSide ? rivals[index % rivals.length] : selectedTeam;
-    const leftGoals = index % 4 === 0 ? 2 : index % 3 === 0 ? 1 : 0;
-    const rightGoals = index % 5 === 0 ? 1 : index % 2 === 0 ? 0 : 3;
-    const bothScore = leftGoals > 0 && rightGoals > 0;
-    const onlyOneScore = (leftGoals > 0 && rightGoals === 0) || (rightGoals > 0 && leftGoals === 0);
-    const referenceTeam = isH2h ? home : selectedTeam;
-    const referenceGoals = leftTeam === referenceTeam ? leftGoals : rightTeam === referenceTeam ? rightGoals : leftGoals;
-    const opponentGoals = leftTeam === referenceTeam ? rightGoals : rightTeam === referenceTeam ? leftGoals : rightGoals;
-    const selectedResult = referenceGoals > opponentGoals ? 'Vitória' : referenceGoals < opponentGoals ? 'Derrota' : 'Empate';
-
-    return {
-      id: game?.id + '-last-' + teamMode + '-' + scope + '-' + index,
-      date: day + '/05/2026 00:30',
-      tag: bothScore ? 'Ambos marcaram gol (BTTS)' : onlyOneScore ? 'Apenas um marcou gol' : 'Jogo sem gols',
-      leftTeam,
-      rightTeam,
-      leftGoals,
-      rightGoals,
-      leftResult: leftGoals > rightGoals ? 'win' : leftGoals < rightGoals ? 'loss' : 'draw',
-      rightResult: rightGoals > leftGoals ? 'win' : rightGoals < leftGoals ? 'loss' : 'draw',
-      selectedResult,
-    };
-  });
+  const source = game?.lastMatches || game?.recentMatches || [];
+  if (!Array.isArray(source)) return [];
+  return source;
 }
-
-const leagueTeams: Record<string, string[]> = {
-  'Premier League': ['Arsenal', 'Chelsea', 'Manchester City', 'Liverpool', 'Tottenham', 'Manchester United', 'Newcastle', 'Aston Villa', 'Brighton', 'West Ham', 'Crystal Palace', 'Everton', 'Fulham', 'Brentford', 'Wolves', 'Bournemouth', 'Leeds', 'Burnley', 'Sunderland', 'Nottingham Forest'],
-  'La Liga': ['Barcelona', 'Valencia', 'Real Madrid', 'Atletico Madrid', 'Villarreal', 'Athletic Bilbao', 'Real Sociedad', 'Betis', 'Sevilla', 'Girona', 'Celta Vigo', 'Osasuna', 'Mallorca', 'Getafe', 'Rayo Vallecano', 'Espanyol', 'Levante', 'Alaves', 'Elche', 'Oviedo'],
-  'Serie A': ['Milan', 'Lazio', 'Inter', 'Juventus', 'Napoli', 'Roma', 'Atalanta', 'Fiorentina', 'Bologna', 'Torino', 'Genoa', 'Udinese', 'Monza', 'Parma', 'Cagliari', 'Verona', 'Lecce', 'Como', 'Sassuolo', 'Cremonese'],
-  Bundesliga: ['Bayern', 'Dortmund', 'Leverkusen', 'Leipzig', 'Stuttgart', 'Frankfurt', 'Freiburg', 'Wolfsburg', 'Mainz', 'Werder Bremen', 'Augsburg', 'Hoffenheim', 'Union Berlin', 'Gladbach', 'Heidenheim', 'Hamburg', 'Koln', 'St. Pauli'],
-  'Liga Portugal': ['Porto', 'Braga', 'Benfica', 'Sporting', 'Vitoria SC', 'Boavista', 'Casa Pia', 'Famalicao', 'Estoril', 'Rio Ave', 'Moreirense', 'Arouca', 'Gil Vicente', 'Farense', 'Nacional', 'AVS', 'Tondela', 'Alverca'],
-  'Ligue 1': ['PSG', 'Lyon', 'Marseille', 'Monaco', 'Lille', 'Nice', 'Lens', 'Rennes', 'Strasbourg', 'Toulouse', 'Nantes', 'Montpellier', 'Brest', 'Auxerre', 'Angers', 'Metz', 'Paris FC', 'Le Havre'],
-};
 
 function buildStandings(game: any) {
-  const baseTeams = leagueTeams[game?.league] || [game?.home, game?.away, 'Time 3', 'Time 4', 'Time 5', 'Time 6', 'Time 7', 'Time 8', 'Time 9', 'Time 10'].filter(Boolean);
-  const ordered = [game?.home, game?.away, ...baseTeams].filter((team, index, arr) => team && arr.indexOf(team) === index);
-  const rows = ordered.slice(0, 20).map((team, index) => {
-    const played = 17 - (index % 2);
-    const wins = Math.max(1, 12 - Math.floor(index * 0.58));
-    const draws = 2 + (index % 5);
-    const losses = Math.max(1, played - wins - draws);
-    const goalsFor = Math.max(15, 32 - index + (team === game?.home ? 2 : 0));
-    const goalsAgainst = Math.max(12, 14 + index + (team === game?.away ? 1 : 0));
-    const gd = goalsFor - goalsAgainst;
-    const points = wins * 3 + draws;
-    const formSeed = ['win', 'draw', 'loss', 'win', 'win'];
-    const form = Array.from({ length: 5 }, (_, formIndex) => formSeed[(index + formIndex) % formSeed.length]);
-
-    return {
-      position: index + 1,
-      team,
-      played,
-      wins,
-      draws,
-      losses,
-      goalsFor,
-      goalsAgainst,
-      gd,
-      points,
-      form,
-      isMatchTeam: team === game?.home || team === game?.away,
-    };
-  });
-
-  return rows.sort((a, b) => b.points - a.points || b.gd - a.gd).map((row, index) => ({
-    ...row,
-    position: index + 1,
-  }));
+  const source = game?.standingsRows || game?.standings || [];
+  if (!Array.isArray(source)) return [];
+  return source;
 }
 
-function clampPercent(value: number) {
-  return Math.max(4, Math.min(99, Math.round(value)));
+function clampPercent(value: number) {function clampPercent(value: number) {
+  return Math.max(0, Math.min(99, Math.round(value)));
 }
 
 function readPercent(game: any, labels: string[], fallback: number) {
@@ -479,61 +291,31 @@ function readConfidence(game: any, fallback: number) {
 }
 
 function buildGeneralPrediction(game: any, period: string, sample: string, location: string, competitionOnly: boolean) {
-  const sampleSize = Number(sample) || 10;
-  const periodFactor = period === 'FT' ? 1 : period === '1ª Parte' ? 0.54 : 0.62;
-  const sampleFactor = sampleSize === 5 ? 0.93 : sampleSize === 15 ? 1.06 : 1;
-  const locationFactor = location === 'Casa/Fora' ? 1.05 : 0.98;
-  const competitionFactor = competitionOnly ? 1.02 : 0.96;
-  const totalFactor = periodFactor * sampleFactor * locationFactor * competitionFactor;
+  const source = game?.layCsGeneral || game?.realStats?.layCsGeneral || null;
+  if (source) return source;
 
-  const over15 = readPercent(game, ['over 1.5'], 76);
-  const over25 = readPercent(game, ['over 2.5'], 54);
-  const btts = readPercent(game, ['ambas', 'btts'], 52);
-  const confidence = readConfidence(game, 82);
-  const homeOdd = Number(game?.oddHome || 2);
-  const awayOdd = Number(game?.oddAway || 3);
-  const homeStrength = clampPercent(100 / Math.max(1.2, homeOdd) + confidence * 0.42);
-  const awayStrength = clampPercent(100 / Math.max(1.2, awayOdd) + confidence * 0.22);
+  if (!game?.hasHistoricalStats && !(game?.statGroups || []).length) {
+    return { overs: [], stats: [], goals: [] };
+  }
 
-  const overs = [
-    ['Over 0.5', clampPercent((over15 + 20) * totalFactor), clampPercent((over15 + 10) * totalFactor), 0],
-    ['Over 1.5', clampPercent(over15 * totalFactor), clampPercent((over15 - 8) * totalFactor), 0],
-    ['Over 2.5', clampPercent(over25 * totalFactor), clampPercent((over25 - 6) * totalFactor), 0],
-    ['Over 3.5', clampPercent((over25 - 22) * totalFactor), clampPercent((over25 - 18) * totalFactor), 0],
-  ].map(([label, home, away]) => {
-    const gameValue = clampPercent((Number(home) + Number(away)) / 2);
-    return [label, home + '%', away + '%', gameValue + '%'];
-  });
+  const over05 = readPercent(game, ['over 0.5'], 0);
+  const over15 = readPercent(game, ['over 1.5'], 0);
+  const over25 = readPercent(game, ['over 2.5'], 0);
+  const over35 = readPercent(game, ['over 3.5'], 0);
+  const btts = readPercent(game, ['ambas', 'btts'], 0);
 
-  const homeGoalsFor = Math.max(0.4, (homeStrength / 48) * periodFactor * (location === 'Casa/Fora' ? 1.08 : 1)).toFixed(1);
-  const awayGoalsFor = Math.max(0.3, (awayStrength / 55) * periodFactor).toFixed(1);
-  const homeGoalsAgainst = Math.max(0.4, (awayStrength / 62) * periodFactor).toFixed(1);
-  const awayGoalsAgainst = Math.max(0.5, (homeStrength / 55) * periodFactor).toFixed(1);
-
-  const stats = [
-    ['Média de gols marcados', homeGoalsFor, awayGoalsFor],
-    ['Média de gols sofridos', homeGoalsAgainst, awayGoalsAgainst],
-    ['Média de gols', (Number(homeGoalsFor) + Number(homeGoalsAgainst)).toFixed(1), (Number(awayGoalsFor) + Number(awayGoalsAgainst)).toFixed(1)],
-    ['Primeiro a marcar', clampPercent(homeStrength * totalFactor) + '%', clampPercent(awayStrength * totalFactor) + '%'],
-    ['Jogos sem marcar', clampPercent(100 - homeStrength * 0.84) + '%', clampPercent(100 - awayStrength * 0.88) + '%'],
-    ['Jogos sem sofrer', clampPercent(100 - Number(homeGoalsAgainst) * 28) + '%', clampPercent(100 - Number(awayGoalsAgainst) * 28) + '%'],
-    ['BTTS', clampPercent(btts * totalFactor) + '%', clampPercent((btts + 3) * totalFactor) + '%'],
-  ];
-
-  const ranges = ['0-15', '16-30', '31-45', '46-60', '61-75', '76-90'];
-  const goals = ranges.map((range, index) => {
-    const homeTotal = Math.max(0, Math.round((homeStrength / 28 + index * 0.55) * periodFactor * sampleSize / 10));
-    const awayTotal = Math.max(0, Math.round((awayStrength / 30 + index * 0.48) * periodFactor * sampleSize / 10));
-    const homeMade = Math.max(0, Math.round(homeTotal * 0.58));
-    const awayMade = Math.max(0, Math.round(awayTotal * 0.55));
-    const homeSuffered = Math.max(0, homeTotal - homeMade);
-    const awaySuffered = Math.max(0, awayTotal - awayMade);
-    const homePercent = clampPercent((homeTotal / Math.max(1, sampleSize * 2.2)) * 100);
-    const awayPercent = clampPercent((awayTotal / Math.max(1, sampleSize * 2.2)) * 100);
-    return [homePercent + '%', homeMade, homeSuffered, homeTotal, range, awayMade, awaySuffered, awayTotal, awayPercent + '%'];
-  });
-
-  return { overs, stats, goals };
+  return {
+    overs: [
+      ['Over 0.5', over05 + '%', over05 + '%', over05 + '%'],
+      ['Over 1.5', over15 + '%', over15 + '%', over15 + '%'],
+      ['Over 2.5', over25 + '%', over25 + '%', over25 + '%'],
+      ['Over 3.5', over35 + '%', over35 + '%', over35 + '%'],
+    ],
+    stats: [
+      ['BTTS', btts + '%', btts + '%'],
+    ],
+    goals: [],
+  };
 }
 
 function statValue(seed: number, side: 'home' | 'away') {
@@ -682,9 +464,9 @@ export default function LayCSPage() {
     const goalsNeeded = Math.max(0, homeNeeded) + Math.max(0, awayNeeded);
     const targetAlive = homeNeeded >= 0 && awayNeeded >= 0;
 
-    const over25 = readPercent(selectedGame, ['over 2.5'], 54);
-    const btts = readPercent(selectedGame, ['ambas', 'btts'], 52);
-    const confidence = readConfidence(selectedGame, 82);
+    const over25 = readPercent(selectedGame, ['over 2.5'], 0);
+    const btts = readPercent(selectedGame, ['ambas', 'btts'], 0);
+    const confidence = readConfidence(selectedGame, 0);
     const homeOdd = parseDecimal(selectedGame.oddHome, 2);
     const awayOdd = parseDecimal(selectedGame.oddAway, 3);
     const favoriteSide = homeOdd <= awayOdd ? 'home' : 'away';
@@ -784,10 +566,10 @@ export default function LayCSPage() {
       const homeOdd = parseDecimal(game?.oddHome, 2);
       const drawOdd = parseDecimal(game?.oddDraw, 3.4);
       const awayOdd = parseDecimal(game?.oddAway, 3.2);
-      const over15 = readPercent(game, ['over 1.5'], 76) / 100;
-      const over25 = readPercent(game, ['over 2.5'], 54) / 100;
-      const btts = readPercent(game, ['ambas', 'btts'], 52) / 100;
-      const confidence = readConfidence(game, 82) / 100;
+      const over15 = readPercent(game, ['over 1.5'], 0) / 100;
+      const over25 = readPercent(game, ['over 2.5'], 0) / 100;
+      const btts = readPercent(game, ['ambas', 'btts'], 0) / 100;
+      const confidence = readConfidence(game, 0) / 100;
       const homePower = Math.max(0.72, Math.min(2.75, 2.25 / Math.max(1.25, homeOdd)));
       const awayPower = Math.max(0.55, Math.min(2.25, 2.05 / Math.max(1.25, awayOdd)));
       const drawWeight = Math.max(0.78, Math.min(1.22, 3.6 / Math.max(2.6, drawOdd)));
@@ -879,6 +661,28 @@ export default function LayCSPage() {
       ...current,
       [league]: !(current[league] ?? true),
     }));
+  }
+
+  if (rows.length === 0) {
+    return (
+      <BetLensShell title="Lay CS" subtitle="Mercados de placar correto com dados reais.">
+        <section style={{
+          marginTop: 16,
+          border: '1px solid rgba(30, 232, 139, 0.25)',
+          borderRadius: 18,
+          padding: 24,
+          background: 'linear-gradient(135deg, rgba(7, 25, 38, 0.96), rgba(3, 10, 18, 0.98))'
+        }}>
+          <span style={{ color: '#e5d36a', fontSize: 11, fontWeight: 900, textTransform: 'uppercase' }}>
+            BetLens Intelligence
+          </span>
+          <h2 style={{ margin: '8px 0', fontSize: 24 }}>Lay CS ainda sem jogos reais</h2>
+          <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
+            Os jogos demonstrativos foram removidos. Esta aba será preenchida apenas com jogos vindos do PocketBase/API.
+          </p>
+        </section>
+      </BetLensShell>
+    );
   }
 
   return (

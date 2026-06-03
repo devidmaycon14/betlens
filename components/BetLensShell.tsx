@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { usePersistentState } from '@/components/usePersistentState';
@@ -31,6 +31,26 @@ export function BetLensShell({
 }) {
   const pathname = usePathname();
   const [selectedDate, setSelectedDate] = usePersistentState('betlens:shell:selected-date', 'today');
+  const [baseDates, setBaseDates] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+
+    fetch('/api/dashboard?date=today', { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : Promise.reject()))
+      .then((data: { availableDates?: string[] }) => {
+        if (active && Array.isArray(data.availableDates)) {
+          setBaseDates(data.availableDates);
+        }
+      })
+      .catch(() => {
+        if (active) setBaseDates([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const dateOptions = useMemo<DateOption[]>(() => {
     const shortFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -44,25 +64,36 @@ export function BetLensShell({
       year: 'numeric',
     });
 
-    return Array.from({ length: 7 }).map((_, index) => {
-      const offset = index - 1;
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() + offset);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayKey = today.toISOString().slice(0, 10);
 
+    const fallbackDates = Array.from({ length: 16 }).map((_, index) => {
+      const date = new Date(today);
+      date.setDate(today.getDate() + index - 1);
+      return date.toISOString().slice(0, 10);
+    });
+
+    const mergedDates = Array.from(new Set([...fallbackDates, ...baseDates]))
+      .filter((dateKey) => dateKey >= fallbackDates[0])
+      .sort();
+
+    return mergedDates.map((dateKey) => {
+      const date = new Date(dateKey + 'T00:00:00');
       const label = shortFormatter
         .format(date)
         .replace('.', '')
         .replace(/^./, (letter) => letter.toUpperCase());
+      const isToday = dateKey === todayKey;
 
       return {
-        key: offset === 0 ? 'today' : date.toISOString().slice(0, 10),
-        label: offset === 0 ? `${label} Hoje` : label,
+        key: isToday ? 'today' : dateKey,
+        label: isToday ? `${label} Hoje` : label,
         fullDate: fullFormatter.format(date),
-        isToday: offset === 0,
+        isToday,
       };
     });
-  }, []);
+  }, [baseDates]);
 
   const selectedDateOption = dateOptions.find((item) => item.key === selectedDate) || dateOptions[1];
   const currentDate = selectedDateOption?.fullDate || '';
@@ -74,8 +105,8 @@ export function BetLensShell({
         <div className="brand">
           <div className="brand-mark">BL</div>
           <div>
-            <h1 className="logo">
-              Bet<span>Lens</span>
+            <h1 className="logo" aria-label="BetLens">
+              <span className="logo-white">Bet</span><span className="logo-green">Lens</span>
             </h1>
             <p className="subtitle">Scanner Inteligente</p>
           </div>
@@ -128,7 +159,10 @@ export function BetLensShell({
             <button
               key={day.key}
               className={selectedDate === day.key ? 'global-date active' : 'global-date'}
-              onClick={() => setSelectedDate(day.key)}
+              onClick={() => {
+                    setSelectedDate(day.key);
+                    window.dispatchEvent(new CustomEvent('betlens:date-change', { detail: day.key }));
+                  }}
               type="button"
             >
               {day.label}
@@ -198,13 +232,24 @@ export function BetLensShell({
 
         .logo {
           margin: 0;
-          font-size: 34px;
+          display: inline-flex;
+          align-items: baseline;
+          white-space: nowrap;
+          font-size: 35px;
           line-height: 1;
           font-weight: 950;
-          letter-spacing: -1px;
+          letter-spacing: 0;
         }
 
-        .logo span {
+        .logo-white,
+        .logo-green {
+          display: inline-block;
+          font-size: 1em;
+          line-height: 1;
+          font-weight: 950;
+        }
+
+        .logo-green {
           color: var(--bl-green);
         }
 
@@ -365,12 +410,14 @@ export function BetLensShell({
           border: 1px solid var(--bl-line);
           background: linear-gradient(180deg, rgba(16,34,53,0.92), rgba(7,19,31,0.96));
           padding: 10px;
-          display: grid;
-          grid-template-columns: repeat(7, minmax(0, 1fr));
+          display: flex;
           gap: 8px;
+          overflow-x: auto;
+          scrollbar-width: thin;
         }
 
         .global-date {
+          min-width: 150px;
           height: 40px;
           border-radius: 13px;
           border: 1px solid var(--bl-line-soft);
@@ -416,8 +463,8 @@ export function BetLensShell({
             font-size: 32px;
           }
 
-          .global-date-strip {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+          .global-date {
+            min-width: 132px;
           }
         }
       `}</style>
