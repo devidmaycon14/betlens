@@ -11,7 +11,7 @@
   oddHome?: string | number;
   oddDraw?: string | number;
   oddAway?: string | number;
-  status?: 'PRE' | 'LIVE';
+  status?: 'PRE' | 'LIVE' | 'FT';
   minute?: string;
   tag?: string;
   leg?: 'first' | 'second' | string;
@@ -22,6 +22,13 @@
   previousLegScore?: string;
   isTwoLeggedCup?: boolean;
   firstLegScore?: string;
+  liveStats?: {
+    minute?: string;
+    possession?: { home: number | null; away: number | null };
+    corners?: { home: number | null; away: number | null };
+    shots?: { home: number | null; away: number | null };
+    dangerousAttacks?: { home: number | null; away: number | null };
+  } | null;
   insights: {
     type: 'green' | 'yellow';
     title: string;

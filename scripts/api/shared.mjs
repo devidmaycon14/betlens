@@ -7,6 +7,27 @@ export const apiUrl = process.env.BETLENS_PROVIDER_API_URL;
 export const apiToken = process.env.BETLENS_PROVIDER_API_TOKEN;
 export const apiListPath = process.env.BETLENS_PROVIDER_LIST_PATH || '';
 
+export function providerAuthHeaders(token = apiToken, mode = process.env.BETLENS_PROVIDER_AUTH_MODE || 'token') {
+  const headers = {};
+  const normalizedMode = String(mode || 'token').toLowerCase();
+
+  if (!token) return headers;
+
+  if (normalizedMode === 'raw') {
+    headers.Authorization = token;
+  } else if (normalizedMode === 'bearer') {
+    headers.Authorization = token.startsWith('Bearer ') ? token : 'Bearer ' + token;
+  } else if (normalizedMode === 'x-api-key') {
+    headers['X-API-Key'] = token;
+  } else if (normalizedMode === 'token') {
+    headers.Authorization = token.startsWith('Token ') ? token : 'Token ' + token;
+  } else {
+    headers.Authorization = token;
+  }
+
+  return headers;
+}
+
 export function requiredEnv() {
   if (!pbEmail || !pbPassword) {
     throw new Error('Preencha POCKETBASE_ADMIN_EMAIL e POCKETBASE_ADMIN_PASSWORD.');
@@ -20,20 +41,7 @@ export function requiredEnv() {
 export async function fetchProviderJson() {
   requiredEnv();
 
-  const headers = {};
-  const authMode = (process.env.BETLENS_PROVIDER_AUTH_MODE || 'bearer').toLowerCase();
-
-  if (apiToken) {
-    if (authMode === 'raw') {
-      headers.Authorization = apiToken;
-    } else if (authMode === 'token') {
-      headers.Authorization = apiToken.startsWith('Token ') ? apiToken : 'Token ' + apiToken;
-    } else if (authMode === 'x-api-key') {
-      headers['X-API-Key'] = apiToken;
-    } else {
-      headers.Authorization = apiToken.startsWith('Bearer ') ? apiToken : 'Bearer ' + apiToken;
-    }
-  }
+  const headers = providerAuthHeaders();
 
   const response = await fetch(apiUrl, { headers });
   const contentType = response.headers.get('content-type') || '';
@@ -56,8 +64,26 @@ export async function fetchProviderJson() {
 }
 
 export async function authPocketBase() {
+  if (!pbEmail || !pbPassword) {
+    throw new Error('Preencha POCKETBASE_ADMIN_EMAIL e POCKETBASE_ADMIN_PASSWORD para salvar no PocketBase.');
+  }
+
   const pb = new PocketBase(pbUrl);
-  await pb.admins.authWithPassword(pbEmail, pbPassword);
+  const superusers = pb.collection('_superusers');
+
+  try {
+    if (superusers?.authWithPassword) {
+      await superusers.authWithPassword(pbEmail, pbPassword);
+    } else {
+      await pb.admins.authWithPassword(pbEmail, pbPassword);
+    }
+  } catch (error) {
+    throw new Error(
+      'Falha no login do PocketBase em ' + pbUrl + '. Confira POCKETBASE_ADMIN_EMAIL e POCKETBASE_ADMIN_PASSWORD.\n' +
+      String(error?.message || error)
+    );
+  }
+
   return pb;
 }
 
@@ -120,13 +146,22 @@ export function parseDate(value) {
   const text = String(value).trim();
   const br = text.match(/(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
   if (br) {
-    return new Date(Date.UTC(Number(br[3]), Number(br[2]) - 1, Number(br[1]), Number(br[4] || 0), Number(br[5] || 0))).toISOString();
+    return localDateTimeToUtc(br[3] + '-' + br[2] + '-' + br[1], (br[4] || '00') + ':' + (br[5] || '00'));
   }
 
   const iso = new Date(text);
   if (!Number.isNaN(iso.getTime())) return iso.toISOString();
 
   return '';
+}
+
+function localDateTimeToUtc(date, time) {
+  const sourceTz = process.env.BETLENS_PROVIDER_TIMEZONE || 'America/Sao_Paulo';
+  const offset = sourceTz === 'America/Sao_Paulo' ? '-03:00' : 'Z';
+  const safeTime = String(time || '00:00').replace(/Z$/, '');
+  const withSeconds = safeTime.split(':').length === 2 ? safeTime + ':00' : safeTime;
+  const parsed = new Date(date + 'T' + withSeconds + offset);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
 }
 
 export function matchKey(date, home, away) {

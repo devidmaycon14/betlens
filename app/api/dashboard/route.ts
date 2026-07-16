@@ -1,5 +1,8 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import PocketBase from 'pocketbase';
+import { getTeamLogo } from '@/app/lib/team-logos';
+import { liveStatsRows, readLiveStats } from '@/app/lib/live-stats';
+import { formatSaoPauloMatchTime, saoPauloDateKey } from '@/app/lib/match-time';
 
 const PB_URL = process.env.NEXT_PUBLIC_POCKETBASE_URL || 'http://127.0.0.1:8090';
 
@@ -40,7 +43,7 @@ function brazilTodayKey() {
 
 function dateKey(value?: string) {
   if (!value) return '';
-  return String(value).slice(0, 10);
+  return saoPauloDateKey(value);
 }
 
 function requestedDateKey(value: string | null) {
@@ -50,6 +53,36 @@ function requestedDateKey(value: string | null) {
 
 function isPastDateKey(value: string) {
   return Boolean(value) && value < brazilTodayKey();
+}
+
+function brazilCurrentMinutes() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value || 0);
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value || 0);
+  return hour * 60 + minute;
+}
+
+function matchMinutes(value?: string) {
+  const time = formatMatchTime(value);
+  const match = time.match(/^(\d{2}):(\d{2})$/);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function isPastMatchDateTime(value?: string) {
+  const key = dateKey(value);
+  if (!key) return false;
+  if (key < brazilTodayKey()) return true;
+  if (key > brazilTodayKey()) return false;
+
+  const startMinutes = matchMinutes(value);
+  if (startMinutes === null) return false;
+  return brazilCurrentMinutes() >= startMinutes + 130;
 }
 
 function currentWindowStartKey() {
@@ -74,10 +107,30 @@ function dayOffsetFromToday(value: string | null) {
 }
 
 function normalizeStatus(record: PocketRecord) {
-  const raw = String(record.status || '').toUpperCase();
+  const raw = [
+    record.status,
+    record.general_diagnosis,
+    record.match_odds_signal,
+    record.corners_signal,
+    record.goals_signal,
+    record.goleada_signal,
+  ].map((value) => String(value || '')).join(' ').toUpperCase();
   if (raw.includes('LIVE') || raw.includes('AO VIVO')) return 'LIVE';
   if (raw.includes('FIN')) return 'FT';
   return 'PRE';
+}
+
+function liveMinute(record: PocketRecord) {
+  const raw = [
+    record.status,
+    record.general_diagnosis,
+    record.match_odds_signal,
+    record.corners_signal,
+    record.goals_signal,
+    record.goleada_signal,
+  ].map((value) => String(value || '')).join(' ');
+  const match = raw.match(/(?:AO VIVO|LIVE)\s+(\d{1,3}(?:\+\d{1,2})?)/i);
+  return match ? match[1] + "'" : 'LIVE';
 }
 
 function normalizeOptionalOdd(value: unknown) {
@@ -95,19 +148,7 @@ function normalizeOdd(value: unknown) {
 }
 
 function formatMatchTime(value?: string) {
-  const raw = String(value || '');
-  const match = raw.match(/T(\d{2}):(\d{2})|\s(\d{2}):(\d{2})/);
-
-  if (!match) return 'Horário a confirmar';
-
-  const hour = match[1] || match[3];
-  const minute = match[2] || match[4];
-
-  if (hour === '00' && minute === '00') {
-    return 'Horário a confirmar';
-  }
-
-  return hour + ':' + minute;
+  return formatSaoPauloMatchTime(value);
 }
 
 function makeInsights(homeName: string, awayName: string) {
@@ -115,33 +156,41 @@ function makeInsights(homeName: string, awayName: string) {
     {
       type: 'green',
       title: 'Leitura BetLens ativa!',
-      text: `${homeName} x ${awayName} carregado pela base PocketBase.`,
+      text: `${homeName} x ${awayName} carregado na base interna.`,
     },
     {
       type: 'green',
       title: 'Mercado pronto para analise!',
-      text: 'Odds e dados do jogo foram sincronizados pela API/PocketBase para leitura do dia.',
+      text: 'Odds e dados do jogo foram atualizados para leitura do dia.',
     },
     {
       type: 'yellow',
       title: 'Base real conectada!',
-      text: 'A leitura usa apenas registros sincronizados no PocketBase. Campos ausentes ficam vazios, sem inventar numeros.',
+      text: 'A leitura usa apenas registros consolidados. Campos ausentes ficam vazios, sem inventar numeros.',
     },
   ];
 }
 
-function makeStatGroups(homeName: string, awayName: string, homeOdd: string, drawOdd: string, awayOdd: string) {
+function makeStatGroups(homeName: string, awayName: string, homeOdd: string, drawOdd: string, awayOdd: string, liveStats: ReturnType<typeof readLiveStats>) {
+  const liveRows = liveStatsRows(liveStats, homeName, awayName);
+
   return [
+    liveRows.length
+      ? {
+          title: 'Estatisticas Ao Vivo',
+          rows: liveRows,
+        }
+      : null,
     {
       title: 'Probabilidades Match Odds',
       rows: [
         [`Vitoria ${homeName}`, homeOdd],
         ['Empate', drawOdd],
         [`Vitoria ${awayName}`, awayOdd],
-        ['Fonte', 'PocketBase'],
+        ['Status', 'Dados consolidados'],
       ],
     },
-  ];
+  ].filter(Boolean);
 }
 
 export async function GET(request: Request) {
@@ -166,7 +215,16 @@ export async function GET(request: Request) {
 
     const selectedRecords = currentRecords.filter((record) => dateKey(record.match_date) === selectedKey);
 
-    const source = selectedRecords.slice(0, 14);
+    const source = [...selectedRecords].sort((a, b) => {
+      const statusA = normalizeStatus(a) === 'LIVE' ? 'LIVE' : isPastMatchDateTime(a.match_date) ? 'FT' : normalizeStatus(a);
+      const statusB = normalizeStatus(b) === 'LIVE' ? 'LIVE' : isPastMatchDateTime(b.match_date) ? 'FT' : normalizeStatus(b);
+      const priority = { LIVE: 0, PRE: 1, FT: 2 } as const;
+      const priorityA = priority[statusA as keyof typeof priority] ?? 1;
+      const priorityB = priority[statusB as keyof typeof priority] ?? 1;
+
+      if (priorityA !== priorityB) return priorityA - priorityB;
+      return String(a.match_date || '').localeCompare(String(b.match_date || ''));
+    });
 
     const games = source.map((record, index) => {
       const homeName = String(record.home_name || '').trim();
@@ -174,9 +232,11 @@ export async function GET(request: Request) {
       const homeOdd = normalizeOdd(record.opening_home ?? record.home_odd);
       const drawOdd = normalizeOdd(record.opening_draw ?? record.draw_odd);
       const awayOdd = normalizeOdd(record.opening_away ?? record.away_odd);
-      const status = isPastDateKey(dateKey(record.match_date)) ? 'FT' : normalizeStatus(record);
-      const minute = status === 'LIVE' ? "23'" : undefined;
+      const normalizedStatus = normalizeStatus(record);
+      const status = normalizedStatus === 'LIVE' ? 'LIVE' : isPastMatchDateTime(record.match_date) ? 'FT' : normalizedStatus;
+      const minute = status === 'LIVE' ? liveMinute(record) : undefined;
       const matchDate = String(record.match_date || '');
+      const liveStats = readLiveStats(record);
 
       return {
         id: record.id,
@@ -184,10 +244,10 @@ export async function GET(request: Request) {
         country: String(record.country || '').trim(),
         home: homeName,
         away: awayName,
-        homeLogo: '',
-        awayLogo: '',
-        time: status === 'LIVE' ? "23'" : formatMatchTime(matchDate),
-        countdown: formatMatchTime(matchDate) === 'Horário a confirmar' ? 'Aguardando horário' : 'Sincronizado',
+        homeLogo: getTeamLogo(homeName),
+        awayLogo: getTeamLogo(awayName),
+        time: status === 'LIVE' ? minute : formatMatchTime(matchDate),
+        countdown: formatMatchTime(matchDate) === 'HorÃ¡rio a confirmar' ? 'Aguardando horÃ¡rio' : 'Sincronizado',
         oddHome: homeOdd,
         oddDraw: drawOdd,
         oddAway: awayOdd,
@@ -203,8 +263,9 @@ export async function GET(request: Request) {
         over15Odd: normalizeOptionalOdd(record.opening_over15),
         over25Odd: normalizeOptionalOdd(record.opening_over25),
         bttsOdd: normalizeOptionalOdd(record.opening_btts),
+        liveStats,
         insights: makeInsights(homeName, awayName),
-        statGroups: makeStatGroups(homeName, awayName, homeOdd, drawOdd, awayOdd),
+        statGroups: makeStatGroups(homeName, awayName, homeOdd, drawOdd, awayOdd, liveStats),
       };
     });
 

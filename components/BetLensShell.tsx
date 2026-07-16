@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { usePersistentState } from '@/components/usePersistentState';
+import { useSelectedDate } from '@/components/useSelectedDate';
 
 type DateOption = {
   key: string;
@@ -30,8 +30,12 @@ export function BetLensShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const [selectedDate, setSelectedDate] = usePersistentState('betlens:shell:selected-date', 'today');
+  const [selectedDate, setSelectedDate] = useSelectedDate();
   const [baseDates, setBaseDates] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedDate('today');
+  }, [pathname, setSelectedDate]);
 
   useEffect(() => {
     let active = true;
@@ -56,17 +60,23 @@ export function BetLensShell({
     const shortFormatter = new Intl.DateTimeFormat('pt-BR', {
       weekday: 'short',
       day: '2-digit',
+      timeZone: 'UTC',
     });
 
     const fullFormatter = new Intl.DateTimeFormat('pt-BR', {
       day: '2-digit',
       month: 'long',
       year: 'numeric',
+      timeZone: 'UTC',
     });
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayKey = today.toISOString().slice(0, 10);
+    const todayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const today = new Date(todayKey + 'T00:00:00Z');
 
     const fallbackDates = Array.from({ length: 16 }).map((_, index) => {
       const date = new Date(today);
@@ -79,7 +89,7 @@ export function BetLensShell({
       .sort();
 
     return mergedDates.map((dateKey) => {
-      const date = new Date(dateKey + 'T00:00:00');
+      const date = new Date(dateKey + 'T00:00:00Z');
       const label = shortFormatter
         .format(date)
         .replace('.', '')
@@ -150,6 +160,10 @@ export function BetLensShell({
               <span>{currentWeekday}</span>
             </div>
           </div>
+
+          <form action="/api/auth/logout" method="post">
+            <button className="logout-button" type="submit">Sair</button>
+          </form>
         </header>
 
         <p className="page-subtitle">{subtitle}</p>
@@ -159,10 +173,7 @@ export function BetLensShell({
             <button
               key={day.key}
               className={selectedDate === day.key ? 'global-date active' : 'global-date'}
-              onClick={() => {
-                    setSelectedDate(day.key);
-                    window.dispatchEvent(new CustomEvent('betlens:date-change', { detail: day.key }));
-                  }}
+              onClick={() => setSelectedDate(day.key)}
               type="button"
             >
               {day.label}
@@ -357,6 +368,8 @@ export function BetLensShell({
         .topbar {
           display: flex;
           align-items: center;
+          justify-content: space-between;
+          gap: 14px;
         }
 
         .top-left {
@@ -396,6 +409,24 @@ export function BetLensShell({
           margin-top: 4px;
           color: var(--bl-muted);
           font-size: 12px;
+        }
+
+        .logout-button {
+          height: 38px;
+          min-width: 74px;
+          border-radius: 12px;
+          border: 1px solid var(--bl-line-soft);
+          background: rgba(255,255,255,0.035);
+          color: #dbe7f2;
+          font-size: 12px;
+          font-weight: 950;
+          box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+        }
+
+        .logout-button:hover {
+          border-color: rgba(25,245,141,0.42);
+          color: white;
+          box-shadow: var(--bl-glow-green);
         }
 
         .page-subtitle {
@@ -452,6 +483,10 @@ export function BetLensShell({
             align-items: flex-start;
             flex-direction: column;
             gap: 10px;
+          }
+
+          .topbar {
+            align-items: flex-start;
           }
 
           .date {

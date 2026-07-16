@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BetLensShell } from '@/components/BetLensShell';
 import { usePersistentState } from '@/components/usePersistentState';
+import { useSelectedDate } from '@/components/useSelectedDate';
 
 type PreLiveGame = {
   id: string;
@@ -57,11 +58,6 @@ const countryLabels: Record<string, string> = {
   uruguay: 'Uruguai',
 };
 
-function storedDate() {
-  if (typeof window === 'undefined') return 'today';
-  return window.localStorage.getItem('betlens:shell:selected-date') || 'today';
-}
-
 function cleanLabel(value?: string) {
   const text = String(value || '').trim();
   return text || 'Sem informação';
@@ -92,26 +88,9 @@ export default function PreLivePage() {
   const [selectedCountry, setSelectedCountry] = usePersistentState('betlens:pre-live:selected-country', 'Todos');
   const [search, setSearch] = usePersistentState('betlens:pre-live:search', '');
   const [openLeagues, setOpenLeagues] = usePersistentState<Record<string, boolean>>('betlens:pre-live:open-leagues', {});
-  const [selectedDate, setSelectedDate] = useState('today');
+  const [selectedDate] = useSelectedDate();
   const [games, setGames] = useState<PreLiveGame[]>([]);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setSelectedDate(storedDate());
-
-    const onDateChange = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      setSelectedDate(detail || storedDate());
-    };
-
-    window.addEventListener('betlens:date-change', onDateChange);
-    window.addEventListener('storage', onDateChange);
-
-    return () => {
-      window.removeEventListener('betlens:date-change', onDateChange);
-      window.removeEventListener('storage', onDateChange);
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -191,7 +170,7 @@ export default function PreLivePage() {
           <div>
             <span className="eyebrow">Radar Pré-Live</span>
             <h1>Partidas da Data</h1>
-            <p>Jogos sincronizados pelo PocketBase com odds e acesso à análise individual.</p>
+            <p>Jogos atualizados na base interna com odds e acesso à análise individual.</p>
           </div>
 
           <div className="summary-grid">
@@ -234,7 +213,7 @@ export default function PreLivePage() {
           <section className="empty-panel">
             <span>BetLens Intelligence</span>
             <h2>Carregando jogos e estatísticas...</h2>
-            <p>Buscando os dados reais no PocketBase.</p>
+            <p>Buscando os dados reais.</p>
           </section>
         ) : Object.entries(groupedGames).length === 0 ? (
           <section className="empty-panel">

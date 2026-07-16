@@ -1,5 +1,8 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import PocketBase from 'pocketbase';
+import { getTeamLogo } from '@/app/lib/team-logos';
+import { liveStatsRows, readLiveStats } from '@/app/lib/live-stats';
+import { formatSaoPauloMatchTime, saoPauloDateKey } from '@/app/lib/match-time';
 
 const PB_URL = process.env.NEXT_PUBLIC_POCKETBASE_URL || 'http://127.0.0.1:8090';
 
@@ -63,20 +66,78 @@ function normalizeOdd(value: unknown, fallback = '') {
 }
 
 function statusOf(record: PocketRecord) {
-  const raw = clean(record.status).toUpperCase();
+  const raw = [
+    record.status,
+    record.general_diagnosis,
+    record.match_odds_signal,
+    record.corners_signal,
+    record.goals_signal,
+    record.goleada_signal,
+  ].map((value) => clean(value)).join(' ').toUpperCase();
   if (raw.includes('LIVE') || raw.includes('AO VIVO')) return 'LIVE';
   if (raw.includes('FIN')) return 'FT';
+  if (isPastMatchDateTime(record.match_date)) return 'FT';
   return 'PRE';
 }
 
+function liveMinute(record: PocketRecord) {
+  const raw = [
+    record.status,
+    record.general_diagnosis,
+    record.match_odds_signal,
+    record.corners_signal,
+    record.goals_signal,
+    record.goleada_signal,
+  ].map((value) => clean(value)).join(' ');
+  const match = raw.match(/(?:AO VIVO|LIVE)\s+(\d{1,3}(?:\+\d{1,2})?)/i);
+  return match ? match[1] + "'" : 'LIVE';
+}
+
+function brazilTodayKey() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function dateKey(value?: string) {
+  return value ? saoPauloDateKey(value) : '';
+}
+
+function brazilCurrentMinutes() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value || 0);
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value || 0);
+  return hour * 60 + minute;
+}
+
+function matchMinutes(value?: string) {
+  const time = formatMatchTime(value);
+  const match = time.match(/^(\d{2}):(\d{2})$/);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function isPastMatchDateTime(value?: string) {
+  const key = dateKey(value);
+  if (!key) return false;
+  if (key < brazilTodayKey()) return true;
+  if (key > brazilTodayKey()) return false;
+
+  const startMinutes = matchMinutes(value);
+  if (startMinutes === null) return false;
+  return brazilCurrentMinutes() >= startMinutes + 130;
+}
+
 function formatMatchTime(value?: string) {
-  const raw = String(value || '');
-  const match = raw.match(/T(\d{2}):(\d{2})|\s(\d{2}):(\d{2})/);
-  if (!match) return 'Horário a confirmar';
-  const hour = match[1] || match[3];
-  const minute = match[2] || match[4];
-  if (hour === '00' && minute === '00') return 'Horário a confirmar';
-  return hour + ':' + minute;
+  return formatSaoPauloMatchTime(value);
 }
 
 function escapeFilter(value: string) {
@@ -142,7 +203,7 @@ async function getStatsByKey(pb: PocketBase, keys: string[]) {
       const stat = await pb.collection('match_stats').getFirstListItem('match_key = "' + escapeFilter(key) + '"') as unknown as StatRow;
       map.set(key, stat);
     } catch {
-      // Sem estatística para esse jogo. Mantém vazio para não inventar dado.
+      // Sem estatÃ­stica para esse jogo. MantÃ©m vazio para nÃ£o inventar dado.
     }
   }
 
@@ -210,9 +271,17 @@ function summarizeTeam(team: string, matches: MatchRow[], stats: Map<string, Sta
   };
 }
 
-function makeStatGroups(home: string, away: string, homeSummary: ReturnType<typeof summarizeTeam>, awaySummary: ReturnType<typeof summarizeTeam>) {
+function makeStatGroups(home: string, away: string, homeSummary: ReturnType<typeof summarizeTeam>, awaySummary: ReturnType<typeof summarizeTeam>, liveStats?: ReturnType<typeof readLiveStats>) {
   const totalGames = homeSummary.total + awaySummary.total;
-  if (!totalGames) return [];
+  const liveRows = liveStatsRows(liveStats, home, away);
+  const liveGroup = liveRows.length
+    ? [{
+        title: 'Estatisticas Ao Vivo',
+        rows: liveRows,
+      }]
+    : [];
+
+  if (!totalGames) return liveGroup;
 
   const homeWin = Math.round((homeSummary.wins + awaySummary.losses) / 2);
   const awayWin = Math.round((awaySummary.wins + homeSummary.losses) / 2);
@@ -222,6 +291,7 @@ function makeStatGroups(home: string, away: string, homeSummary: ReturnType<type
   const btts = Math.round((homeSummary.btts + awaySummary.btts) / 2);
 
   return [
+    ...liveGroup,
     {
       title: 'Probabilidades Match Odds',
       rows: [
@@ -241,12 +311,12 @@ function makeStatGroups(home: string, away: string, homeSummary: ReturnType<type
       ],
     },
     {
-      title: 'Estatísticas Gerais',
+      title: 'EstatÃ­sticas Gerais',
       rows: [
-        ['Média de gols marcados ' + home, fmt(homeSummary.avgGoalsFor)],
-        ['Média de gols sofridos ' + home, fmt(homeSummary.avgGoalsAgainst)],
-        ['Média de gols marcados ' + away, fmt(awaySummary.avgGoalsFor)],
-        ['Média de gols sofridos ' + away, fmt(awaySummary.avgGoalsAgainst)],
+        ['MÃ©dia de gols marcados ' + home, fmt(homeSummary.avgGoalsFor)],
+        ['MÃ©dia de gols sofridos ' + home, fmt(homeSummary.avgGoalsAgainst)],
+        ['MÃ©dia de gols marcados ' + away, fmt(awaySummary.avgGoalsFor)],
+        ['MÃ©dia de gols sofridos ' + away, fmt(awaySummary.avgGoalsAgainst)],
       ],
     },
   ];
@@ -257,8 +327,8 @@ function makeInsights(home: string, away: string, homeSummary: ReturnType<typeof
   if (!totalGames) {
     return [{
       type: 'yellow',
-      title: 'Aguardando estatísticas reais',
-      text: 'Este jogo abriu, mas ainda não encontramos histórico suficiente no PocketBase para gerar leitura estatística confiável.',
+      title: 'Aguardando estatÃ­sticas reais',
+      text: 'Este jogo abriu, mas ainda nÃ£o encontramos histÃ³rico suficiente para gerar leitura estatÃ­stica confiÃ¡vel.',
     }];
   }
 
@@ -271,18 +341,18 @@ function makeInsights(home: string, away: string, homeSummary: ReturnType<typeof
   return [
     {
       type: 'green',
-      title: 'Leitura real do histórico',
-      text: 'Base carregada com ' + totalGames + ' jogos históricos relacionados aos times. A leitura favorece ' + favorite + ' pelo recorte atual.',
+      title: 'Leitura real do histÃ³rico',
+      text: 'Base carregada com ' + totalGames + ' jogos histÃ³ricos relacionados aos times. A leitura favorece ' + favorite + ' pelo recorte atual.',
     },
     {
       type: over25 >= 55 ? 'green' : 'yellow',
       title: 'Mercado de gols',
-      text: 'Over 2.5 médio em ' + over25 + '% e ambas marcam em ' + btts + '%, calculado somente com histórico importado.',
+      text: 'Over 2.5 mÃ©dio em ' + over25 + '% e ambas marcam em ' + btts + '%, calculado somente com histÃ³rico importado.',
     },
     {
       type: 'green',
-      title: 'Fonte da leitura',
-      text: 'Dados vindos do PocketBase: partidas históricas, odds Bet365 e estatísticas importadas. Sem uso de números fake.',
+      title: 'CritÃ©rio da leitura',
+      text: 'Leitura baseada em partidas histÃ³ricas, odds e estatÃ­sticas consolidadas. Sem uso de nÃºmeros fake.',
     },
   ];
 }
@@ -419,7 +489,168 @@ function makeGoalMarkets(home: string, away: string, homeSummary: ReturnType<typ
       { title: 'Gols Sofridos em Casa', rows: concededRows(homeHome) },
       { title: 'Gols Sofridos Fora de Casa', rows: concededRows(awayAway) },
     ],
-    halves: [],
+    halves: [
+      { title: '1Âº Tempo em Casa', rows: halfRows(homeHome, true) },
+      { title: '2Âº Tempo em Casa', rows: halfRows(homeHome, false) },
+      { title: '1Âº Tempo Fora', rows: halfRows(awayAway, true) },
+      { title: '2Âº Tempo Fora', rows: halfRows(awayAway, false) },
+    ],
+  };
+
+  function halfRows(rows: any[], firstHalf: boolean) {
+    return [
+      ['Over 0.5 gols', rateFromRows(rows, (item) => halfTotal(item, firstHalf) > 0.5)],
+      ['Over 1.5 gols', rateFromRows(rows, (item) => halfTotal(item, firstHalf) > 1.5)],
+      ['Ambas marcam', rateFromRows(rows, (item) => halfGoalsFor(item, firstHalf) > 0 && halfGoalsAgainst(item, firstHalf) > 0)],
+    ];
+  }
+}
+
+function halfGoalsFor(item: any, firstHalf: boolean) {
+  const homeFirst = number(item.match.ht_home_goals);
+  const awayFirst = number(item.match.ht_away_goals);
+  const homeSecond = Math.max(0, number(item.match.home_goals) - homeFirst);
+  const awaySecond = Math.max(0, number(item.match.away_goals) - awayFirst);
+
+  if (item.isHome) return firstHalf ? homeFirst : homeSecond;
+  return firstHalf ? awayFirst : awaySecond;
+}
+
+function halfGoalsAgainst(item: any, firstHalf: boolean) {
+  const homeFirst = number(item.match.ht_home_goals);
+  const awayFirst = number(item.match.ht_away_goals);
+  const homeSecond = Math.max(0, number(item.match.home_goals) - homeFirst);
+  const awaySecond = Math.max(0, number(item.match.away_goals) - awayFirst);
+
+  if (item.isHome) return firstHalf ? awayFirst : awaySecond;
+  return firstHalf ? homeFirst : homeSecond;
+}
+
+function halfTotal(item: any, firstHalf: boolean) {
+  return halfGoalsFor(item, firstHalf) + halfGoalsAgainst(item, firstHalf);
+}
+
+function makeMatchOddsStats(home: string, away: string, homeSummary: ReturnType<typeof summarizeTeam>, awaySummary: ReturnType<typeof summarizeTeam>) {
+  function teamBlock(summary: ReturnType<typeof summarizeTeam>, opponent: ReturnType<typeof summarizeTeam>, team: string, tone: 'green' | 'blue') {
+    const rows = summary.rows;
+    const firstWin = rateFromRows(rows, (item) => halfGoalsFor(item, true) > halfGoalsAgainst(item, true));
+    const firstDraw = rateFromRows(rows, (item) => halfGoalsFor(item, true) === halfGoalsAgainst(item, true));
+    const firstLoss = rateFromRows(rows, (item) => halfGoalsFor(item, true) < halfGoalsAgainst(item, true));
+    const secondWin = rateFromRows(rows, (item) => halfGoalsFor(item, false) > halfGoalsAgainst(item, false));
+    const secondDraw = rateFromRows(rows, (item) => halfGoalsFor(item, false) === halfGoalsAgainst(item, false));
+    const secondLoss = rateFromRows(rows, (item) => halfGoalsFor(item, false) < halfGoalsAgainst(item, false));
+
+    return {
+      name: team,
+      tone,
+      sample: summary.total,
+      general: [
+        ['VitÃ³rias (%)', summary.wins + '%'],
+        ['Empates (%)', summary.draws + '%'],
+        ['Derrotas (%)', summary.losses + '%'],
+        ['Marcou Gols (%)', rateFromRows(rows, (item) => item.goalsFor > 0) + '%'],
+        ['Sofreu Gols (%)', rateFromRows(rows, (item) => item.goalsAgainst > 0) + '%'],
+        ['MÃ©dia Total de Gols', fmt(summary.avgGoalsTotal)],
+        ['MÃ©dia de Escanteios', fmt(summary.avgCornersFor)],
+        ['xG MÃ©dio a Favor', fmt(summary.avgXgFor)],
+        ['xG MÃ©dio Contra', fmt(summary.avgXgAgainst)],
+      ],
+      first: [
+        ['Venceu', firstWin + '%'],
+        ['Empatou', firstDraw + '%'],
+        ['Perdeu', firstLoss + '%'],
+        ['Marcou Gols (%)', rateFromRows(rows, (item) => halfGoalsFor(item, true) > 0) + '%'],
+        ['Sofreu Gols (%)', rateFromRows(rows, (item) => halfGoalsAgainst(item, true) > 0) + '%'],
+        ['Gols Marcados', String(rows.reduce((sum, item) => sum + halfGoalsFor(item, true), 0))],
+        ['Gols Sofridos', String(rows.reduce((sum, item) => sum + halfGoalsAgainst(item, true), 0))],
+        ['MÃ©dia de Gols Marcados', fmt(avg(rows.map((item) => halfGoalsFor(item, true))))],
+        ['MÃ©dia de Gols Sofridos', fmt(avg(rows.map((item) => halfGoalsAgainst(item, true))))],
+      ],
+      second: [
+        ['Venceu', secondWin + '%'],
+        ['Empatou', secondDraw + '%'],
+        ['Perdeu', secondLoss + '%'],
+        ['Marcou Gols (%)', rateFromRows(rows, (item) => halfGoalsFor(item, false) > 0) + '%'],
+        ['Sofreu Gols (%)', rateFromRows(rows, (item) => halfGoalsAgainst(item, false) > 0) + '%'],
+        ['Gols Marcados', String(rows.reduce((sum, item) => sum + halfGoalsFor(item, false), 0))],
+        ['Gols Sofridos', String(rows.reduce((sum, item) => sum + halfGoalsAgainst(item, false), 0))],
+        ['MÃ©dia de Gols Marcados', fmt(avg(rows.map((item) => halfGoalsFor(item, false))))],
+        ['MÃ©dia de Gols Sofridos', fmt(avg(rows.map((item) => halfGoalsAgainst(item, false))))],
+      ],
+      goals: goalMinuteRows(rows),
+      opponentSample: opponent.total,
+    };
+  }
+
+  return [
+    teamBlock(homeSummary, awaySummary, home, 'green'),
+    teamBlock(awaySummary, homeSummary, away, 'blue'),
+  ];
+}
+
+function goalMinuteRows(rows: any[]) {
+  const ranges = [
+    ['0 - 15', 0, 15],
+    ['16 - 30', 16, 30],
+    ['31 - 45+', 31, 45],
+    ['46 - 60', 46, 60],
+    ['61 - 75', 61, 75],
+    ['76 - 90+', 76, 130],
+  ] as const;
+
+  return ranges.map(([label, min, max]) => {
+    const marked = rows.filter((item) => item.stat.first_goal_team === (item.isHome ? 'home' : 'away') && number(item.stat.first_goal_time) >= min && number(item.stat.first_goal_time) <= max).length;
+    const conceded = rows.filter((item) => item.stat.first_goal_team === (item.isHome ? 'away' : 'home') && number(item.stat.first_goal_time) >= min && number(item.stat.first_goal_time) <= max).length;
+    return [label, marked, conceded];
+  });
+}
+
+function makeNautilus(record: PocketRecord, home: string, away: string, homeSummary: ReturnType<typeof summarizeTeam>, awaySummary: ReturnType<typeof summarizeTeam>) {
+  const homeWin = Math.round((homeSummary.wins + awaySummary.losses) / 2);
+  const draw = Math.round((homeSummary.draws + awaySummary.draws) / 2);
+  const awayWin = Math.round((awaySummary.wins + homeSummary.losses) / 2);
+  const over15 = Math.round((homeSummary.over15 + awaySummary.over15) / 2);
+  const over25 = Math.round((homeSummary.over25 + awaySummary.over25) / 2);
+  const btts = Math.round((homeSummary.btts + awaySummary.btts) / 2);
+  const sample = homeSummary.total + awaySummary.total;
+  const favorite = homeWin >= awayWin ? home : away;
+
+  if (!sample) {
+    return {
+      source: 'internal',
+      sample,
+      cards: [
+        { title: 'Match Odds', main: 'Aguardando histÃ³rico', detail: 'Sem jogos histÃ³ricos suficientes para ranquear 1X2 com seguranÃ§a.', tone: 'gold' },
+        { title: 'Over/Under', main: 'Leitura por odds', detail: 'Use as odds de Over/Under como referÃªncia atÃ© a base histÃ³rica preencher este confronto.', tone: 'gold' },
+        { title: 'BTTS', main: 'Sem amostra confiÃ¡vel', detail: 'BTTS depende de histÃ³rico dos times; nenhum recorte confiÃ¡vel foi localizado.', tone: 'gold' },
+      ],
+      rows: [
+        ['Odd 1', normalizeOdd(record.opening_home, '-')],
+        ['Odd X', normalizeOdd(record.opening_draw, '-')],
+        ['Odd 2', normalizeOdd(record.opening_away, '-')],
+        ['Odd Over 1.5', normalizeOdd(record.opening_over15, '-')],
+        ['Odd Over 2.5', normalizeOdd(record.opening_over25, '-')],
+        ['Odd BTTS', normalizeOdd(record.opening_btts, '-')],
+      ],
+    };
+  }
+
+  return {
+    source: 'internal',
+    sample,
+    cards: [
+      { title: 'Match Odds', main: favorite, detail: home + ' ' + homeWin + '% | Empate ' + draw + '% | ' + away + ' ' + awayWin + '%', tone: homeWin === awayWin ? 'gold' : 'green' },
+      { title: 'Over/Under', main: over25 >= 55 ? 'Over 2.5 forte' : over15 >= 70 ? 'Over 1.5 consistente' : 'Linha de gols moderada', detail: 'Over 1.5 ' + over15 + '% | Over 2.5 ' + over25 + '%', tone: over25 >= 55 ? 'green' : 'gold' },
+      { title: 'BTTS', main: btts >= 55 ? 'Ambas marcam ativo' : 'BTTS pede cautela', detail: 'BTTS histÃ³rico: ' + btts + '%', tone: btts >= 55 ? 'green' : 'gold' },
+    ],
+    rows: [
+      ['Odd 1', normalizeOdd(record.opening_home, '-')],
+      ['Odd X', normalizeOdd(record.opening_draw, '-')],
+      ['Odd 2', normalizeOdd(record.opening_away, '-')],
+      ['Odd Over 1.5', normalizeOdd(record.opening_over15, '-')],
+      ['Odd Over 2.5', normalizeOdd(record.opening_over25, '-')],
+      ['Odd BTTS', normalizeOdd(record.opening_btts, '-')],
+    ],
   };
 }
 
@@ -846,17 +1077,17 @@ function searchTermsForTeam(team: string) {
     add('Junior');
     add('Junior (Col)');
     add('Junior Barranquilla');
-    add('Atlético Junior');
+    add('AtlÃ©tico Junior');
     add('Atletico Junior');
   }
 
   if (normalized.includes('atletico nacional') || normalized.includes('atl nacional')) {
     add('Atl. Nacional');
     add('Atl Nacional');
-    add('Atlético Nacional');
+    add('AtlÃ©tico Nacional');
     add('Atletico Nacional');
     add('Nacional Medellin');
-    add('Nacional Medellín');
+    add('Nacional MedellÃ­n');
   }
 
   return Array.from(terms).filter(Boolean);
@@ -943,7 +1174,7 @@ async function findRelatedMatches(pb: PocketBase, home: string, away: string, le
 }
 
 
-function emptyOfficialStandings(message = 'Classificacao oficial ainda nao disponivel no PocketBase para esta liga e temporada.') {
+function emptyOfficialStandings(message = 'Classificacao oficial ainda nao disponivel para esta liga e temporada.') {
   const empty = { geral: [], mandante: [], visitante: [] };
   return {
     campeonato: empty,
@@ -1041,8 +1272,10 @@ function mapRecord(record: PocketRecord, homeSummary: ReturnType<typeof summariz
   const drawOdd = normalizeOdd(record.opening_draw);
   const awayOdd = normalizeOdd(record.opening_away);
   const status = statusOf(record);
+  const minute = status === 'LIVE' ? liveMinute(record) : undefined;
   const matchDate = String(record.match_date || '');
   const totalHistorical = homeSummary.total + awaySummary.total;
+  const liveStats = readLiveStats(record);
 
   return {
     id: record.id,
@@ -1050,16 +1283,16 @@ function mapRecord(record: PocketRecord, homeSummary: ReturnType<typeof summariz
     country: clean(record.country),
     home,
     away,
-    homeLogo: '',
-    awayLogo: '',
-    time: status === 'LIVE' ? "23'" : formatMatchTime(matchDate),
+    homeLogo: getTeamLogo(home),
+    awayLogo: getTeamLogo(away),
+    time: status === 'LIVE' ? minute : formatMatchTime(matchDate),
     countdown: '00:00:00',
     oddHome: homeOdd || '-',
     oddDraw: drawOdd || '-',
     oddAway: awayOdd || '-',
     status,
-    minute: status === 'LIVE' ? "23'" : undefined,
-    tag: status === 'LIVE' ? 'Jogo ao Vivo.' : status === 'FT' ? 'Encerrado.' : 'Pré-jogo.',
+    minute,
+    tag: status === 'LIVE' ? 'Jogo ao Vivo.' : status === 'FT' ? 'Encerrado.' : 'PrÃ©-jogo.',
     matchOddsSignal: clean(record.match_odds_signal),
     goalsSignal: clean(record.goals_signal),
     htSignal: clean(record.ht_signal),
@@ -1069,10 +1302,13 @@ function mapRecord(record: PocketRecord, homeSummary: ReturnType<typeof summariz
     over15Odd: normalizeOdd(record.opening_over15),
     over25Odd: normalizeOdd(record.opening_over25),
     bttsOdd: normalizeOdd(record.opening_btts),
+    liveStats,
     hasHistoricalStats: totalHistorical > 0,
     historicalGames: totalHistorical,
     insights: makeInsights(home, away, homeSummary, awaySummary),
-    statGroups: makeStatGroups(home, away, homeSummary, awaySummary),
+    statGroups: makeStatGroups(home, away, homeSummary, awaySummary, liveStats),
+    matchOddsStats: makeMatchOddsStats(home, away, homeSummary, awaySummary),
+    nautilus: makeNautilus(record, home, away, homeSummary, awaySummary),
     cornerHistory: makeCornersHistory(homeSummary, awaySummary),
     shotsHistory: makeShotsHistory(homeSummary, awaySummary),
     cardsHistory: { home: [], away: [] },

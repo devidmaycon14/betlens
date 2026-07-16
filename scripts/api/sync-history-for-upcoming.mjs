@@ -1,4 +1,4 @@
-import { authPocketBase, pickEvents } from './shared.mjs';
+import { authPocketBase, pickEvents, providerAuthHeaders } from './shared.mjs';
 
 function escapeFilter(value) {
   return String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -32,15 +32,22 @@ function txt(row, keys) {
   return String(getValue(row, Array.isArray(keys) ? keys : [keys]) ?? '').trim();
 }
 
+function saoPauloLocalToUtc(date, time) {
+  const safeTime = String(time || '00:00').replace(/Z$/, '');
+  const withSeconds = safeTime.split(':').length === 2 ? safeTime + ':00' : safeTime;
+  const parsed = new Date(date + 'T' + withSeconds + '-03:00');
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+}
+
 function parseDateTime(row) {
   const date = txt(row, ['Date', 'date', 'Data', 'match_date']);
   const time = txt(row, ['Time', 'time', 'Hora']) || '00:00';
   if (!date) return '';
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date + 'T' + time + ':00.000Z';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return saoPauloLocalToUtc(date, time);
 
   const br = date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (br) return br[3] + '-' + br[2] + '-' + br[1] + 'T' + time + ':00.000Z';
+  if (br) return saoPauloLocalToUtc(br[3] + '-' + br[2] + '-' + br[1], time);
 
   const parsed = new Date(date + ' ' + time);
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
@@ -107,11 +114,7 @@ async function fetchJson(url) {
   const token = process.env.BETLENS_PROVIDER_API_TOKEN;
   if (!token) throw new Error('Preencha BETLENS_PROVIDER_API_TOKEN.');
 
-  const response = await fetch(url, {
-    headers: {
-      Authorization: token.startsWith('Token ') ? token : 'Token ' + token,
-    },
-  });
+  const response = await fetch(url, { headers: providerAuthHeaders(token) });
   const raw = await response.text();
 
   if (!response.ok) {
@@ -155,7 +158,11 @@ async function importHistoricalRow(pb, row, counters) {
     result: result(homeGoals, awayGoals),
   });
 
-  matchStatus === 'created' ? counters.matchesCreated += 1 : counters.matchesUpdated += 1;
+  if (matchStatus === 'created') {
+    counters.matchesCreated += 1;
+  } else {
+    counters.matchesUpdated += 1;
+  }
 
   const statsStatus = await upsert(pb, 'match_stats', 'match_key = "' + escapedKey + '"', {
     match_key: key,
@@ -171,7 +178,11 @@ async function importHistoricalRow(pb, row, counters) {
     first_goal_team: first.team,
   });
 
-  statsStatus === 'created' ? counters.statsCreated += 1 : counters.statsUpdated += 1;
+  if (statsStatus === 'created') {
+    counters.statsCreated += 1;
+  } else {
+    counters.statsUpdated += 1;
+  }
 
   const oddsStatus = await upsert(pb, 'odds', 'match_key = "' + escapedKey + '" && market = "bet365_pre_match"', {
     match_key: key,
@@ -183,7 +194,11 @@ async function importHistoricalRow(pb, row, counters) {
     odd_over25: num(getValue(row, ['Odd_Over25_FT']), 0),
   });
 
-  oddsStatus === 'created' ? counters.oddsCreated += 1 : counters.oddsUpdated += 1;
+  if (oddsStatus === 'created') {
+    counters.oddsCreated += 1;
+  } else {
+    counters.oddsUpdated += 1;
+  }
 
   for (const entry of correctScoreEntries(row)) {
     await upsert(
@@ -200,8 +215,9 @@ function yearNowSaoPaulo() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric' }).format(new Date());
 }
 
-const baseUrl = (process.env.BETLENS_PROVIDER_BASE_URL || 'https://api.futpythontrader.com').replace(/\/$/, '');
+const baseUrl = (process.env.BETLENS_PROVIDER_BASE_URL || 'https://apicomunidade.futpythontrader.com').replace(/\/$/, '');
 const fonte = process.env.BETLENS_PROVIDER_SOURCE || 'bet365';
+const historyUrlTemplate = process.env.BETLENS_PROVIDER_HISTORY_URL || (baseUrl + '/api/dados/{source}/?league={league}&season={season}');
 const seasons = String(process.env.BETLENS_PROVIDER_HISTORY_SEASONS || yearNowSaoPaulo())
   .split(',')
   .map((item) => item.trim())
@@ -253,6 +269,16 @@ function normalizeLeagueForApi(value) {
   return leagueAliases.get(normalized) || normalized;
 }
 
+function applyTemplate(template, params) {
+  return template
+    .replaceAll('{source}', encodeURIComponent(params.source || ''))
+    .replaceAll('{fonte}', encodeURIComponent(params.source || ''))
+    .replaceAll('{league}', encodeURIComponent(params.league || ''))
+    .replaceAll('{liga}', encodeURIComponent(params.league || ''))
+    .replaceAll('{season}', encodeURIComponent(params.season || ''))
+    .replaceAll('{temporada}', encodeURIComponent(params.season || ''));
+}
+
 const pb = await authPocketBase();
 const futureMatches = await pb.collection('future_matches').getFullList({ sort: 'match_date', perPage: 500 });
 const leagues = Array.from(new Set(
@@ -280,7 +306,7 @@ const counters = {
 
 for (const league of leagues) {
   for (const season of seasons) {
-    const url = baseUrl + '/api/dados/' + fonte + '/?league=' + encodeURIComponent(league) + '&season=' + encodeURIComponent(season);
+    const url = applyTemplate(historyUrlTemplate, { source: fonte, league, season });
 
     let payload;
     try {

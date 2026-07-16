@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BetLensShell } from '@/components/BetLensShell';
-import { countryLabels, games } from '@/app/data/games';
+import { countryLabels } from '@/app/data/games';
 import { usePersistentState } from '@/components/usePersistentState';
+import { useDashboardGames, type DashboardGame } from '@/components/useDashboardGames';
 
 type LayMode = 'pre' | 'live';
 type StatusFilter = 'Todos' | 'Ao vivo' | 'Encerrados' | 'Próximos' | 'Favoritos';
@@ -55,7 +56,7 @@ const xScoreGroups = [
   { title: 'VITÓRIA VISITANTE', tone: 'away', scores: ['0 x 1', '0 x 2', '1 x 2', '0 x 3', '1 x 3', '2 x 3', 'Outra vitória visitante'] },
 ];
 
-const layExtraGames: typeof games = [];
+const layExtraGames: DashboardGame[] = [];
 
 function scoreForIndex(index: number) {
   return targetScores[index % targetScores.length];
@@ -238,7 +239,7 @@ function buildLineup(game: any, side: LineupTeamMode) {
 
   return {
     teamName,
-    source: hasOfficial ? (sourceLineups?.source || 'Fonte oficial') : 'Aguardando dados reais',
+    source: hasOfficial ? 'Dados confirmados' : 'Aguardando dados reais',
     status: hasOfficial ? 'Escalacao oficial' : 'Escalacao ainda nao disponivel',
     players: hasOfficial ? officialPlayers : [],
   };
@@ -259,7 +260,7 @@ function buildStandings(game: any) {
   return source;
 }
 
-function clampPercent(value: number) {function clampPercent(value: number) {
+function clampPercent(value: number) {
   return Math.max(0, Math.min(99, Math.round(value)));
 }
 
@@ -360,13 +361,21 @@ function parseLiveClock(value?: string) {
   };
 }
 
+function liveStatLabel(pair?: { home: number | null; away: number | null }, suffix = '') {
+  if (!pair) return '- x -';
+  const home = pair.home === null || pair.home === undefined ? '-' : String(pair.home) + suffix;
+  const away = pair.away === null || pair.away === undefined ? '-' : String(pair.away) + suffix;
+  return home + ' x ' + away;
+}
+
 export default function LayCSPage() {
+  const { games, loading } = useDashboardGames();
   const [activeMode, setActiveMode] = usePersistentState<LayMode>(LAY_CS_MODE_KEY, 'pre');
   const [activeFilter, setActiveFilter] = usePersistentState<StatusFilter>(LAY_CS_FILTER_KEY, 'Todos');
   const [activeTab, setActiveTab] = usePersistentState<DetailTab>(LAY_CS_TAB_KEY, 'Geral');
   const [search, setSearch] = usePersistentState('betlens:lay-cs:search', '');
   const [selectedDate, setSelectedDate] = usePersistentState('betlens:lay-cs:selected-date', new Date().toISOString().slice(0, 10));
-  const [selectedGameId, setSelectedGameId] = usePersistentState(LAY_CS_GAME_KEY, games[0]?.id || '');
+  const [selectedGameId, setSelectedGameId] = usePersistentState(LAY_CS_GAME_KEY, '');
   const [generalPeriod, setGeneralPeriod] = usePersistentState('betlens:lay-cs:general-period', 'FT');
   const [generalSample, setGeneralSample] = usePersistentState('betlens:lay-cs:general-sample', '10');
   const [generalLocation, setGeneralLocation] = usePersistentState('betlens:lay-cs:general-location', 'Casa/Fora');
@@ -396,11 +405,13 @@ export default function LayCSPage() {
       .filter(Boolean)
       .map((game, index) => {
         const isLive = game?.status === 'LIVE';
+        const isFinished = game?.status === 'FT';
         const score = layScore(index, isLive);
 
         return {
           ...game,
           isLive,
+          isFinished,
           targetScore: scoreForIndex(index),
           layOdd: layOdd(index, game.oddDraw),
           layScore: score,
@@ -409,7 +420,7 @@ export default function LayCSPage() {
           protection: score >= 88 ? 'Proteção forte' : score >= 80 ? 'Aguardar confirmação' : 'Entrada seletiva',
         };
       })
-      .filter((game) => (activeMode === 'live' ? game.isLive : !game.isLive))
+      .filter((game) => (activeFilter === 'Ao vivo' ? game.isLive : activeMode === 'live' ? game.isLive : !game.isLive))
       .filter((game) => {
         const term = search.trim().toLowerCase();
         const matchesSearch =
@@ -420,12 +431,12 @@ export default function LayCSPage() {
 
         if (!matchesSearch) return false;
         if (activeFilter === 'Ao vivo') return game.isLive;
-        if (activeFilter === 'Próximos') return !game.isLive;
+        if (activeFilter === 'Encerrados') return game.isFinished;
+        if (activeFilter === 'Próximos') return !game.isLive && !game.isFinished;
         if (activeFilter === 'Favoritos') return game.favorite;
-        if (activeFilter === 'Encerrados') return false;
         return true;
       });
-  }, [activeMode, activeFilter, search]);
+  }, [activeMode, activeFilter, games, search]);
 
   const selectedGame = rows.find((game) => game.id === selectedGameId) || rows[0];
 
@@ -618,7 +629,7 @@ export default function LayCSPage() {
     };
 
     const baseRows = (xScoreLiveOnly ? rows.filter((game) => game.isLive) : rows);
-    const sourceRows = baseRows.length ? baseRows : selectedGame ? [selectedGame] : [];
+    const sourceRows = baseRows.length ? baseRows : xScoreLiveOnly ? [] : selectedGame ? [selectedGame] : [];
 
     return sourceRows
       .map((game, index) => {
@@ -637,11 +648,11 @@ export default function LayCSPage() {
           selectedScore: xScorePick,
           probability: probability.toFixed(2),
           layMax,
-          status: game.isLive ? 'AO VIVO' : 'PRÉ-JOGO',
-          reference: game.isLive ? 'Validar Lay Max pelo minuto do jogo.' : 'Referência pré-jogo.',
+          status: game.isLive ? 'AO VIVO' : game.isFinished ? 'ENCERRADO' : 'PRÉ-JOGO',
+          reference: game.isLive ? 'Validar Lay Max pelo minuto do jogo.' : game.isFinished ? 'Jogo encerrado.' : 'Referência pré-jogo.',
         };
       })
-      .filter(Boolean);
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
   }, [rows, selectedGame, xScoreDate, xScoreLevel, xScorePick, xScoreLiveOnly, xScoreSearched]);
 
   const groupedRows = useMemo(() => {
@@ -663,7 +674,7 @@ export default function LayCSPage() {
     }));
   }
 
-  if (rows.length === 0) {
+  if (loading || rows.length === 0) {
     return (
       <BetLensShell title="Lay CS" subtitle="Mercados de placar correto com dados reais.">
         <section style={{
@@ -676,9 +687,9 @@ export default function LayCSPage() {
           <span style={{ color: '#e5d36a', fontSize: 11, fontWeight: 900, textTransform: 'uppercase' }}>
             BetLens Intelligence
           </span>
-          <h2 style={{ margin: '8px 0', fontSize: 24 }}>Lay CS ainda sem jogos reais</h2>
+          <h2 style={{ margin: '8px 0', fontSize: 24 }}>{loading ? 'Carregando jogos reais...' : 'Lay CS ainda sem jogos reais'}</h2>
           <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
-            Os jogos demonstrativos foram removidos. Esta aba será preenchida apenas com jogos vindos do PocketBase/API.
+            {loading ? 'Buscando partidas da data selecionada.' : 'Nenhuma partida encontrada para o filtro atual.'}
           </p>
         </section>
       </BetLensShell>
@@ -748,7 +759,7 @@ export default function LayCSPage() {
                           onClick={() => setSelectedGameId(game.id)}
                         >
                           <span className={game.isLive ? 'mini-time live-time-global' : 'mini-time'}>
-                            {game.isLive ? game.minute || 'LIVE' : game.time || '--:--'}
+                            {game.isLive ? game.minute || 'LIVE' : game.isFinished ? 'Encerrado' : game.time || '--:--'}
                           </span>
                           <div>
                             <strong>{game.home}</strong>
@@ -804,6 +815,29 @@ export default function LayCSPage() {
                         </div>
                       </div>
                     </article>
+
+                    <section className="live-reading-panel">
+                      <article>
+                        <span>Posse real</span>
+                        <strong>{liveStatLabel(selectedGame.liveStats?.possession, '%')}</strong>
+                        <p>{selectedGame.home} x {selectedGame.away}</p>
+                      </article>
+                      <article>
+                        <span>Escanteios</span>
+                        <strong>{liveStatLabel(selectedGame.liveStats?.corners)}</strong>
+                        <p>Leitura atual do jogo</p>
+                      </article>
+                      <article>
+                        <span>Finalizações</span>
+                        <strong>{liveStatLabel(selectedGame.liveStats?.shots)}</strong>
+                        <p>Volume ofensivo real</p>
+                      </article>
+                      <article>
+                        <span>Ataques perigosos</span>
+                        <strong>{liveStatLabel(selectedGame.liveStats?.dangerousAttacks)}</strong>
+                        <p>Pressão em campo</p>
+                      </article>
+                    </section>
 
                     <section className="live-trade-panel">
                       <div className="live-engine-head">
@@ -878,7 +912,7 @@ export default function LayCSPage() {
                   <>
                 <article className="match-spotlight">
                   <div className="spot-top">
-                    <span>{selectedDate.split('-').reverse().join('/')} • {selectedGame.time || selectedGame.minute || '--:--'}</span>
+                    <span>{selectedDate.split('-').reverse().join('/')} • {selectedGame.isFinished ? 'Encerrado' : selectedGame.time || selectedGame.minute || '--:--'}</span>
                     <strong>{selectedGame.league}</strong>
                   </div>
 
@@ -891,7 +925,7 @@ export default function LayCSPage() {
 
                     <div className="score-card">
                       <strong>0 x 0</strong>
-                      <span>{selectedGame.isLive ? 'AO VIVO' : 'PRÉ'}</span>
+                      <span>{selectedGame.isLive ? 'AO VIVO' : selectedGame.isFinished ? 'ENCERRADO' : 'PRÉ'}</span>
                       <p>Placar Lay: {selectedGame.targetScore}</p>
                     </div>
 
@@ -1038,7 +1072,7 @@ export default function LayCSPage() {
                           <strong>Jogo</strong>
                         </div>
 
-                        {(generalPrediction?.overs || []).map(([label, home, away, game]) => (
+                        {(generalPrediction?.overs || []).map(([label, home, away, game]: [string, string, string, string]) => (
                           <div className="over-row" key={label}>
                             <strong>{label}</strong>
                             <span>{home}</span>
@@ -1055,7 +1089,7 @@ export default function LayCSPage() {
                         </button>
 
                         <div className="stats-table">
-                          {(generalPrediction?.stats || []).map(([label, home, away]) => (
+                          {(generalPrediction?.stats || []).map(([label, home, away]: [string, string, string]) => (
                             <div className="stat-line" key={label}>
                               <strong>{home}</strong>
                               <span>{label}</span>
@@ -1084,7 +1118,7 @@ export default function LayCSPage() {
                             <strong>%</strong>
                           </div>
 
-                          {(generalPrediction?.goals || []).map(([homePercent, homeM, homeS, homeT, range, awayM, awayS, awayT, awayPercent]) => (
+                          {(generalPrediction?.goals || []).map(([homePercent, homeM, homeS, homeT, range, awayM, awayS, awayT, awayPercent]: [string, string, string, string, string, string, string, string, string]) => (
                             <div className="goal-row" key={range}>
                               <em>{homePercent}</em>
                               <span>{homeM}</span>
@@ -1137,7 +1171,7 @@ export default function LayCSPage() {
                             <span>{row.gd}</span>
                             <b>{row.points}</b>
                             <em>
-                              {row.form.map((item, index) => (
+                              {row.form.map((item: string, index: number) => (
                                 <i className={item} key={row.team + item + index} />
                               ))}
                             </em>
@@ -1222,7 +1256,7 @@ export default function LayCSPage() {
                       <div className="lineup-status">
                         <span>Titulares</span>
                         <strong>{lineupData.status}</strong>
-                        <em>Fonte: {lineupData.source}</em>
+                        <em>Status: {lineupData.source}</em>
                       </div>
 
                       <div className="lineup-table">
@@ -1483,8 +1517,8 @@ export default function LayCSPage() {
 
                   {activeTab !== 'Geral' && activeTab !== 'Classificação' && activeTab !== 'Últimos Jogos' && activeTab !== 'Escalação' && activeTab !== 'Placares corretos' && activeTab !== 'X-Score' && (
                     <div className="info-grid">
-                      {selectedGame.statGroups.flatMap((group) =>
-                        group.rows.map(([label, value]) => (
+                      {selectedGame.statGroups.flatMap((group: any) =>
+                        group.rows.map(([label, value]: [string, string]) => (
                           <div className="info-box" key={group.title + label}>
                             <span>{group.title}</span>
                             <strong>{label}</strong>

@@ -1,4 +1,4 @@
-import { authPocketBase, cleanRecord, isComplete, normalizeEvent, pickEvents } from './shared.mjs';
+import { authPocketBase, cleanRecord, isComplete, normalizeEvent, pickEvents, providerAuthHeaders } from './shared.mjs';
 
 function escapeFilter(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -42,9 +42,7 @@ async function fetchJson(url) {
   const token = process.env.BETLENS_PROVIDER_API_TOKEN;
   if (!token) throw new Error('Preencha BETLENS_PROVIDER_API_TOKEN.');
 
-  const headers = {
-    Authorization: token.startsWith('Token ') ? token : 'Token ' + token,
-  };
+  const headers = providerAuthHeaders(token);
 
   const response = await fetch(url, { headers });
   const raw = await response.text();
@@ -75,14 +73,24 @@ async function upsertFutureMatch(pb, normalized) {
   return 'created';
 }
 
-const baseUrl = (process.env.BETLENS_PROVIDER_BASE_URL || 'https://api.futpythontrader.com').replace(/\/$/, '');
+const baseUrl = (process.env.BETLENS_PROVIDER_BASE_URL || 'https://apicomunidade.futpythontrader.com').replace(/\/$/, '');
 const fonte = process.env.BETLENS_PROVIDER_SOURCE || 'bet365';
+const datesUrlTemplate = process.env.BETLENS_PROVIDER_DATES_URL || (baseUrl + '/api/dados/jogos-do-dia/{source}/datas/');
+const dateUrlTemplate = process.env.BETLENS_PROVIDER_DATE_URL || (baseUrl + '/api/dados/jogos-do-dia/{source}/{date}/');
 const horizonDays = Number(process.env.BETLENS_PROVIDER_SYNC_DAYS || 14);
 const perDateLimit = Number(process.env.BETLENS_PROVIDER_IMPORT_LIMIT || 500);
 const today = ymdInSaoPaulo();
 const maxDate = addDays(today, horizonDays);
 
-const datesUrl = baseUrl + '/api/dados/jogos-do-dia/' + fonte + '/datas/';
+function applyTemplate(template, params) {
+  return template
+    .replaceAll('{source}', encodeURIComponent(params.source || ''))
+    .replaceAll('{fonte}', encodeURIComponent(params.source || ''))
+    .replaceAll('{date}', encodeURIComponent(params.date || ''))
+    .replaceAll('{data}', encodeURIComponent(params.date || ''));
+}
+
+const datesUrl = applyTemplate(datesUrlTemplate, { source: fonte });
 const datesPayload = await fetchJson(datesUrl);
 const apiDates = Array.from(collectDates(datesPayload)).sort();
 const dates = apiDates.filter((date) => date >= today && date <= maxDate);
@@ -100,7 +108,7 @@ let updated = 0;
 let ignored = 0;
 
 for (const date of dates) {
-  const url = baseUrl + '/api/dados/jogos-do-dia/' + fonte + '/' + date + '/';
+  const url = applyTemplate(dateUrlTemplate, { source: fonte, date });
   const payload = await fetchJson(url);
   const events = pickEvents(payload).slice(0, perDateLimit);
   totalRead += events.length;

@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BetLensShell } from '@/components/BetLensShell';
-import { countryLabels, games as allGames, type Game } from '@/app/data/games';
+import { countryLabels, type Game } from '@/app/data/games';
+import { useDashboardGames } from '@/components/useDashboardGames';
 
 type Category = 'Todos' | 'Favorito pode se complicar' | 'Super favoritos' | 'Favoritos' | 'Jogo parelho' | 'Ao vivo';
 type TradeSide = 'back' | 'lay';
@@ -118,6 +119,18 @@ function getCategory(game: Game): Category {
 function getLiveMinute(game: Game) {
   const match = String(game.minute ?? '').match(/\d+/);
   return match ? Number(match[0]) : game.status === 'LIVE' ? 23 : 0;
+}
+
+function gameTimeLabel(game: Game) {
+  if (game.status === 'LIVE') return game.minute || 'LIVE';
+  if (game.status === 'FT') return 'Encerrado';
+  return game.time || 'Horário a confirmar';
+}
+
+function gameStatusLabel(game: Game) {
+  if (game.status === 'LIVE') return 'Ao vivo';
+  if (game.status === 'FT') return 'Encerrado';
+  return 'Pré-jogo';
 }
 
 function getPressure(game: Game) {
@@ -251,7 +264,7 @@ function getBetLensDecision(game: Game, side: TradeSide, market: TradeMarket, tr
 }
 
 export default function MatchOddsPage() {
-  const games = useMemo(() => allGames.filter(Boolean), []);
+  const { games, loading } = useDashboardGames();
   const [activeCategory, setActiveCategory] = useState<Category>('Todos');
   const [selectedId, setSelectedId] = useState(games[0]?.id || '');
   const [side, setSide] = useState<TradeSide>('lay');
@@ -259,28 +272,6 @@ export default function MatchOddsPage() {
   const [stakeMode, setStakeMode] = useState<StakeMode>('stake');
   const [entryOdd, setEntryOdd] = useState('');
   const [amount, setAmount] = useState('10');
-
-  if (games.length === 0) {
-    return (
-      <BetLensShell title="Match Odds" subtitle="Trade 1X2 com dados reais do PocketBase/API.">
-        <section style={{
-          marginTop: 16,
-          border: '1px solid rgba(30, 232, 139, 0.25)',
-          borderRadius: 18,
-          padding: 24,
-          background: 'linear-gradient(135deg, rgba(7, 25, 38, 0.96), rgba(3, 10, 18, 0.98))'
-        }}>
-          <span style={{ color: '#e5d36a', fontSize: 11, fontWeight: 900, textTransform: 'uppercase' }}>
-            BetLens Intelligence
-          </span>
-          <h2 style={{ margin: '8px 0', fontSize: 24 }}>Match Odds ainda sem jogos reais</h2>
-          <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
-            Removi os jogos demonstrativos. Esta aba só voltará a listar partidas quando estiver conectada aos jogos reais.
-          </p>
-        </section>
-      </BetLensShell>
-    );
-  }
 
   const rows = useMemo(() => {
     return games
@@ -303,12 +294,8 @@ export default function MatchOddsPage() {
   }, [activeCategory, games]);
 
   const selectedFromRows = rows.find((game) => game.id === selectedId);
-  const selectedGame = selectedFromRows || rows[0] || games[0];
-  const selectedEntryOdd = entryOdd || String(getMarketOdd(selectedGame, market).toFixed(2));
-  const isLiveTradeMode = activeCategory === 'Ao vivo' && selectedGame?.status === 'LIVE';
+  const selectedGame = selectedFromRows || rows[0];
   const selectedCategoryInfo = categoryDescriptions[activeCategory];
-  const trade = calculateTrade(selectedGame, side, market, selectedEntryOdd, amount, stakeMode);
-  const decision = getBetLensDecision(selectedGame, side, market, trade);
   const categoryCounts = categories.reduce<Record<string, number>>((acc, category) => {
     acc[category] = category === 'Todos'
       ? games.length
@@ -325,6 +312,33 @@ export default function MatchOddsPage() {
           : games.filter((game) => getCategory(game) === category).length;
     return acc;
   }, {});
+
+  if (loading || !selectedGame) {
+    return (
+      <BetLensShell title="Match Odds" subtitle="Trade 1X2 com dados reais da base interna.">
+        <section style={{
+          marginTop: 16,
+          border: '1px solid rgba(30, 232, 139, 0.25)',
+          borderRadius: 18,
+          padding: 24,
+          background: 'linear-gradient(135deg, rgba(7, 25, 38, 0.96), rgba(3, 10, 18, 0.98))'
+        }}>
+          <span style={{ color: '#e5d36a', fontSize: 11, fontWeight: 900, textTransform: 'uppercase' }}>
+            BetLens Intelligence
+          </span>
+          <h2 style={{ margin: '8px 0', fontSize: 24 }}>{loading ? 'Carregando jogos reais...' : 'Match Odds ainda sem jogos reais'}</h2>
+          <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
+            {loading ? 'Buscando partidas da data selecionada.' : 'Nenhuma partida encontrada para a data selecionada.'}
+          </p>
+        </section>
+      </BetLensShell>
+    );
+  }
+
+  const selectedEntryOdd = entryOdd || String(getMarketOdd(selectedGame, market).toFixed(2));
+  const isLiveTradeMode = activeCategory === 'Ao vivo' && selectedGame.status === 'LIVE';
+  const trade = calculateTrade(selectedGame, side, market, selectedEntryOdd, amount, stakeMode);
+  const decision = getBetLensDecision(selectedGame, side, market, trade);
 
   return (
     <BetLensShell
@@ -380,8 +394,8 @@ export default function MatchOddsPage() {
                   }}
                 >
                   <div className="game-time">
-                    <strong>{game.status === 'LIVE' ? game.minute || 'LIVE' : game.time}</strong>
-                    <span>{game.status === 'LIVE' ? 'Ao vivo' : category}</span>
+                    <strong>{gameTimeLabel(game)}</strong>
+                    <span>{game.status === 'FT' ? 'Encerrado' : game.status === 'LIVE' ? 'Ao vivo' : category}</span>
                   </div>
 
                   <div className="game-teams">
@@ -404,19 +418,19 @@ export default function MatchOddsPage() {
         <div className="trade-panel">
           <div className="spotlight">
             <div className="spot-team">
-              <img src={selectedGame.homeLogo} alt={selectedGame.home} />
+              <TeamName src={selectedGame.homeLogo} name={selectedGame.home} />
               <strong>{selectedGame.home}</strong>
               <span>{formatOdd(selectedGame.oddHome)}</span>
             </div>
 
             <div className="spot-center">
               <span>{selectedGame.league}{selectedGame.country ? ' · ' + (countryLabels[selectedGame.country] || selectedGame.country) : ''}</span>
-              <strong>{selectedGame.status === 'LIVE' ? selectedGame.minute || 'LIVE' : selectedGame.time}</strong>
-              <small>{selectedGame.status === 'LIVE' ? 'Monitor ao vivo ativo' : 'Pré-jogo'}</small>
+              <strong>{gameTimeLabel(selectedGame)}</strong>
+              <small>{selectedGame.status === 'LIVE' ? 'Monitor ao vivo ativo' : gameStatusLabel(selectedGame)}</small>
             </div>
 
             <div className="spot-team">
-              <img src={selectedGame.awayLogo} alt={selectedGame.away} />
+              <TeamName src={selectedGame.awayLogo} name={selectedGame.away} right />
               <strong>{selectedGame.away}</strong>
               <span>{formatOdd(selectedGame.oddAway)}</span>
             </div>
@@ -460,7 +474,7 @@ export default function MatchOddsPage() {
           </div>
 
           <div className="trade-metrics">
-            <Metric title="Odd atual estimada" value={trade.currentOdd.toFixed(2)} hint="Movimento simulado até API real" />
+            <Metric title="Odd atual estimada" value={trade.currentOdd.toFixed(2)} hint="Movimento simulado até dados reais" />
             <Metric title="Prob. BetLens" value={trade.probability.toFixed(1) + '%'} hint={'Odd justa ' + trade.fairOdd.toFixed(2)} />
             <Metric title="Lucro possível" value={'R$ ' + trade.potentialProfit.toFixed(2)} hint={'Risco R$ ' + trade.liability.toFixed(2)} />
             <Metric title={trade.green >= 0 ? 'Green atual' : 'Red atual'} value={'R$ ' + trade.green.toFixed(2)} hint={trade.ev.toFixed(1) + '% EV'} tone={trade.green >= 0 ? 'green' : 'red'} />
@@ -480,7 +494,7 @@ export default function MatchOddsPage() {
               <div className="summary-head">
                 <span>Resumo Match Odds</span>
                 <h2>{selectedGame.home} x {selectedGame.away}</h2>
-                <p>{getCategory(selectedGame)} · {selectedGame.status === 'LIVE' ? 'Ao vivo' : 'Pré-jogo'}</p>
+                <p>{getCategory(selectedGame)} · {gameStatusLabel(selectedGame)}</p>
               </div>
 
               <div className="scanner-board">
@@ -1182,7 +1196,7 @@ export default function MatchOddsPage() {
 function TeamName({ src, name, right = false }: { src?: string; name: string; right?: boolean }) {
   return (
     <div className={right ? 'team right' : 'team'}>
-      {src ? <img src={src} alt={name} /> : <span />}
+      {src ? <img src={src} alt={name} /> : <span>{name.slice(0, 2).toUpperCase()}</span>}
       <strong>{name}</strong>
 
       <style jsx>{`
@@ -1209,6 +1223,12 @@ function TeamName({ src, name, right = false }: { src?: string; name: string; ri
         span {
           border-radius: 999px;
           background: rgba(25,245,141,0.18);
+          color: #19f58d;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 9px;
+          font-weight: 950;
         }
 
         strong {

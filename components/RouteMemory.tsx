@@ -48,7 +48,7 @@ export function RouteMemory() {
       const lastPage = sessionStorage.getItem(LAST_PAGE_KEY);
       if (isSafePath(lastPage) && lastPage !== '/' && lastPage !== currentPath) {
         sessionStorage.setItem(RESTORED_KEY, '1');
-        router.replace(lastPage);
+        router.replace(lastPage as string);
         return;
       }
     }

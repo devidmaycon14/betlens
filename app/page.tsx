@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BetLensShell } from '@/components/BetLensShell';
+import { useSelectedDate } from '@/components/useSelectedDate';
 import { countryLabels, type Game } from '@/app/data/games';
 
 const MATCH_DURATION_MS = 130 * 60 * 1000;
@@ -110,7 +111,7 @@ export default function HomePage() {
   const [nowMs, setNowMs] = useState(0);
   const [pocketGames, setPocketGames] = useState<Game[]>([]);
   const [dashboardLoaded, setDashboardLoaded] = useState(false);
-  const [selectedDashboardDate, setSelectedDashboardDate] = useState('today');
+  const [selectedDashboardDate] = useSelectedDate();
 
   useEffect(() => {
     const updateClock = () => setNowMs(Date.now());
@@ -118,34 +119,6 @@ export default function HomePage() {
 
     const timer = window.setInterval(updateClock, 1000);
     return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    const readSelectedDate = () => {
-      if (typeof window === 'undefined') return 'today';
-
-      try {
-        const stored = window.localStorage.getItem('betlens:shell:selected-date');
-        return stored ? JSON.parse(stored) : 'today';
-      } catch {
-        return 'today';
-      }
-    };
-
-    setSelectedDashboardDate(readSelectedDate());
-
-    const handleDateChange = (event: Event) => {
-      const nextDate = (event as CustomEvent<string>).detail || readSelectedDate();
-      setSelectedDashboardDate(nextDate);
-    };
-
-    window.addEventListener('betlens:date-change', handleDateChange);
-    window.addEventListener('storage', handleDateChange);
-
-    return () => {
-      window.removeEventListener('betlens:date-change', handleDateChange);
-      window.removeEventListener('storage', handleDateChange);
-    };
   }, []);
 
   useEffect(() => {
@@ -198,11 +171,11 @@ export default function HomePage() {
           </span>
           <h2 style={{ margin: '8px 0', fontSize: 24 }}>Nenhum jogo atual nesta data</h2>
           <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
-            Os jogos antigos continuam salvos no PocketBase para estatísticas, mas não entram mais como oportunidade atual.
+            Os jogos antigos continuam salvos para estatísticas, mas não entram mais como oportunidade atual.
           </p>
           {!dashboardLoaded ? (
             <p style={{ margin: '12px 0 0', color: '#e5d36a', fontWeight: 800 }}>
-              Conferindo conexão com o PocketBase...
+              Conferindo conexão com a base interna...
             </p>
           ) : null}
         </section>

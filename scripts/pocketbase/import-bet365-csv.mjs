@@ -21,6 +21,15 @@ if (!fs.existsSync(csvPath)) {
 
 const pb = new PocketBase(pbUrl);
 
+async function authPocketBase() {
+  const superusers = pb.collection('_superusers');
+  if (superusers?.authWithPassword) {
+    return superusers.authWithPassword(email, password);
+  }
+
+  return pb.admins.authWithPassword(email, password);
+}
+
 async function withTimeout(label, promise, ms = 15000) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -100,14 +109,21 @@ function txt(row, key) {
   return String(row[key] ?? '').trim();
 }
 
+function saoPauloLocalToUtc(date, time) {
+  const safeTime = String(time || '00:00').replace(/Z$/, '');
+  const withSeconds = safeTime.split(':').length === 2 ? safeTime + ':00' : safeTime;
+  const parsed = new Date(date + 'T' + withSeconds + '-03:00');
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+}
+
 function matchDate(row) {
   const date = txt(row, 'Date');
   const time = txt(row, 'Time') || '00:00';
   if (!date) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date + 'T' + time + ':00.000Z';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return saoPauloLocalToUtc(date, time);
 
   const br = date.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (br) return br[3] + '-' + br[2] + '-' + br[1] + 'T' + time + ':00.000Z';
+  if (br) return saoPauloLocalToUtc(br[3] + '-' + br[2] + '-' + br[1], time);
 
   const parsed = new Date(date + ' ' + time);
   return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
@@ -238,7 +254,11 @@ async function importRow(row, counters) {
     ht_away_goals: num(row.Goals_A_HT),
     result: result(homeGoals, awayGoals),
   });
-  matchStatus === 'created' ? counters.createdMatches += 1 : counters.updatedMatches += 1;
+  if (matchStatus === 'created') {
+    counters.createdMatches += 1;
+  } else {
+    counters.updatedMatches += 1;
+  }
 
   const statsStatus = await upsert('match_stats', 'match_key = "' + escapedKey + '"', {
     match_key: key,
@@ -253,7 +273,11 @@ async function importRow(row, counters) {
     first_goal_time: first.minute,
     first_goal_team: first.team,
   });
-  statsStatus === 'created' ? counters.createdStats += 1 : counters.updatedStats += 1;
+  if (statsStatus === 'created') {
+    counters.createdStats += 1;
+  } else {
+    counters.updatedStats += 1;
+  }
 
   const oddsStatus = await upsert('odds', 'match_key = "' + escapedKey + '" && market = "bet365_pre_match"', {
     match_key: key,
@@ -264,7 +288,11 @@ async function importRow(row, counters) {
     odd_over15: num(row.Odd_Over15_FT),
     odd_over25: num(row.Odd_Over25_FT),
   });
-  oddsStatus === 'created' ? counters.createdOdds += 1 : counters.updatedOdds += 1;
+  if (oddsStatus === 'created') {
+    counters.createdOdds += 1;
+  } else {
+    counters.updatedOdds += 1;
+  }
 
   for (const entry of correctScoreEntries(row)) {
     await upsert(
@@ -280,7 +308,7 @@ async function main() {
   console.log('Conectando no PocketBase:', pbUrl);
   console.log('CSV configurado:', csvPath);
   console.log('Limite de importacao:', importLimit);
-  await withTimeout('Login no PocketBase', pb.admins.authWithPassword(email, password));
+  await withTimeout('Login no PocketBase', authPocketBase());
   console.log('Login no PocketBase OK.');
 
   await ensureCorrectScoreCollection();

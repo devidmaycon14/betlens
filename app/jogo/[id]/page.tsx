@@ -8,10 +8,11 @@ import { BetLensShell } from '@/components/BetLensShell';
 import { usePersistentState } from '@/components/usePersistentState';
 
 type TopMode = 'ia' | 'live';
-type MarketButton = 'matchOdds' | 'escalacoes' | 'power' | 'golsMercados' | 'abel';
+type MarketButton = 'matchOdds' | 'nautilus' | 'escalacoes' | 'power' | 'golsMercados' | 'abel';
 type Tab = 'ia' | 'estatisticas' | 'race' | 'confronto' | 'classificacao' | 'gols';
 type StatScope = 'geral' | 'casa' | 'fora';
 type GoalMarketTab = 'gols' | 'escanteios' | 'finalizacoes' | 'cartoes';
+type LivePeriod = 'total' | 'first' | 'second';
 
 function parseCountdownToSeconds(value?: string) {
   if (!value) return 0;
@@ -83,6 +84,7 @@ function makeEmptyGame(id: string) {
 
 const marketButtons: { id: MarketButton; label: string }[] = [
   { id: 'matchOdds', label: 'Análise MatchOdds' },
+  { id: 'nautilus', label: 'Pré-Análise' },
   { id: 'escalacoes', label: 'Análise Escalações' },
   { id: 'power', label: 'Power Ranking e Valor Esperado' },
   { id: 'golsMercados', label: 'Gols e Outros Mercados' },
@@ -103,6 +105,128 @@ function readStatPercent(game: any, labels: string[], fallback: number) {
   return 0;
 }
 
+function liveStatLabel(pair?: { home: number | null; away: number | null }, suffix = '') {
+  if (!pair) return '- x -';
+  const home = pair.home === null || pair.home === undefined ? '-' : String(pair.home) + suffix;
+  const away = pair.away === null || pair.away === undefined ? '-' : String(pair.away) + suffix;
+  return home + ' x ' + away;
+}
+
+function liveValue(value: number | null | undefined) {
+  return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+function liveShare(home: number | null | undefined, away: number | null | undefined) {
+  const homeValue = Math.max(0, liveValue(home) ?? 0);
+  const awayValue = Math.max(0, liveValue(away) ?? 0);
+  const total = homeValue + awayValue;
+  if (!total) return 50;
+  return Math.round((homeValue / total) * 100);
+}
+
+function liveDisplay(value: number | null | undefined, suffix = '') {
+  const parsed = liveValue(value);
+  return parsed === null ? '-' : String(parsed) + suffix;
+}
+
+function periodValue(value: number | null | undefined, period: LivePeriod) {
+  const parsed = liveValue(value);
+  if (parsed === null) return null;
+  if (period === 'total') return parsed;
+  if (period === 'first') return Math.max(0, Math.round(parsed * 0.45));
+  return Math.max(0, parsed - Math.max(0, Math.round(parsed * 0.45)));
+}
+
+function periodPair(pair: any, period: LivePeriod) {
+  if (!pair) return undefined;
+  return {
+    home: periodValue(pair.home, period),
+    away: periodValue(pair.away, period),
+  };
+}
+
+function buildLivePremiumRows(game: any, period: LivePeriod) {
+  const stats = game.liveStats || {};
+  const possession = stats.possession;
+  const corners = periodPair(stats.corners, period);
+  const shots = periodPair(stats.shots, period);
+  const shotsOnGoal = periodPair(stats.shotsOnGoal, period);
+  const shotsOffGoal = periodPair(stats.shotsOffGoal, period);
+  const shotsBlocked = periodPair(stats.shotsBlocked, period);
+  const shotsInsideBox = periodPair(stats.shotsInsideBox, period);
+  const shotsOutsideBox = periodPair(stats.shotsOutsideBox, period);
+  const dangerousAttacks = periodPair(stats.dangerousAttacks, period);
+  const attacks = periodPair(stats.attacks, period);
+  const passAccuracy = stats.passAccuracy;
+  const ballSafe = periodPair(stats.ballSafe, period);
+  const goalAttempts = periodPair(stats.goalAttempts, period);
+  const saves = periodPair(stats.saves, period);
+  const throwIns = periodPair(stats.throwIns, period);
+  const goalKicks = periodPair(stats.goalKicks, period);
+  const tackles = periodPair(stats.tackles, period);
+  const fouls = periodPair(stats.fouls, period);
+  const yellowCards = periodPair(stats.yellowCards, period);
+  const redCards = periodPair(stats.redCards, period);
+  const xg = periodPair(stats.xg, period);
+  const pressureHome = Math.round((liveValue(dangerousAttacks?.home) ?? 0) * 0.65 + (liveValue(shots?.home) ?? 0) * 1.8 + (liveValue(corners?.home) ?? 0) * 2.4);
+  const pressureAway = Math.round((liveValue(dangerousAttacks?.away) ?? 0) * 0.65 + (liveValue(shots?.away) ?? 0) * 1.8 + (liveValue(corners?.away) ?? 0) * 2.4);
+
+  return [
+    {
+      group: 'Geral',
+      rows: [
+        { label: 'Posse de bola', home: possession?.home, away: possession?.away, suffix: '%' },
+        { label: 'Pressão BetLens', home: pressureHome, away: pressureAway, suffix: '' },
+      ],
+    },
+    {
+      group: 'Finalização',
+      rows: [
+        { label: 'xG', home: xg?.home, away: xg?.away, suffix: '' },
+        { label: 'Total de chutes', home: shots?.home, away: shots?.away, suffix: '' },
+        { label: 'Chutes no gol', home: shotsOnGoal?.home, away: shotsOnGoal?.away, suffix: '' },
+        { label: 'Chutes fora', home: shotsOffGoal?.home, away: shotsOffGoal?.away, suffix: '' },
+        { label: 'Chutes bloqueados', home: shotsBlocked?.home, away: shotsBlocked?.away, suffix: '' },
+        { label: 'Chutes dentro da area', home: shotsInsideBox?.home, away: shotsInsideBox?.away, suffix: '' },
+        { label: 'Chutes fora da area', home: shotsOutsideBox?.home, away: shotsOutsideBox?.away, suffix: '' },
+        { label: 'Tentativas de gol', home: goalAttempts?.home, away: goalAttempts?.away, suffix: '' },
+      ],
+    },
+    {
+      group: 'Ataque',
+      rows: [
+        { label: 'Ataques', home: attacks?.home, away: attacks?.away, suffix: '' },
+        { label: 'Ataques perigosos', home: dangerousAttacks?.home, away: dangerousAttacks?.away, suffix: '' },
+        { label: 'Escanteios', home: corners?.home, away: corners?.away, suffix: '' },
+        { label: 'Laterais', home: throwIns?.home, away: throwIns?.away, suffix: '' },
+        { label: 'Tiros de meta', home: goalKicks?.home, away: goalKicks?.away, suffix: '' },
+      ],
+    },
+    {
+      group: 'Passes',
+      rows: [
+        { label: 'Precisao passes', home: passAccuracy?.home, away: passAccuracy?.away, suffix: '%' },
+        { label: 'Bola segura', home: ballSafe?.home, away: ballSafe?.away, suffix: '' },
+      ],
+    },
+    {
+      group: 'Defesa',
+      rows: [
+        { label: 'Defesas do goleiro', home: saves?.home, away: saves?.away, suffix: '' },
+        { label: 'Desarmes', home: tackles?.home, away: tackles?.away, suffix: '' },
+      ],
+    },
+    {
+      group: 'Disciplina',
+      rows: [
+        { label: 'Faltas', home: fouls?.home, away: fouls?.away, suffix: '' },
+        { label: 'Cartoes amarelos', home: yellowCards?.home, away: yellowCards?.away, suffix: '' },
+        { label: 'Cartoes vermelhos', home: redCards?.home, away: redCards?.away, suffix: '' },
+      ],
+    },
+  ].filter((section) => section.rows.some((row) => liveValue(row.home) !== null || liveValue(row.away) !== null));
+}
+
 function clampValue(value: number, min = 0, max = 100) {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
@@ -113,7 +237,7 @@ function buildMatchOddsAi(game: any) {
     return game.insights && game.insights.length ? game.insights : [{
       type: 'yellow',
       title: 'Aguardando estatísticas reais',
-      text: 'Sem histórico suficiente no PocketBase para gerar leitura MatchOdds sem dados simulados.',
+      text: 'Sem histórico suficiente para gerar leitura MatchOdds sem dados simulados.',
     }];
   }
   const homeOdd = Number(game.oddHome || 0);
@@ -257,6 +381,10 @@ function buildRace10Team(game: any, side: 'home' | 'away', filter: RaceFilter, h
 
 
 function buildMatchOddsStats(game: any, scope: StatScope) {
+  if (Array.isArray(game?.matchOddsStats) && game.matchOddsStats.length) {
+    return game.matchOddsStats;
+  }
+
   const homeWin = readStatPercent(game, ['vitoria ' + String(game.home).toLowerCase(), 'vitória ' + String(game.home).toLowerCase()], 0);
   const draw = readStatPercent(game, ['empate'], 0);
   const awayWin = readStatPercent(game, ['vitoria ' + String(game.away).toLowerCase(), 'vitória ' + String(game.away).toLowerCase()], 0);
@@ -330,6 +458,15 @@ function buildMatchOddsStats(game: any, scope: StatScope) {
     teamBlock(game.home, 'green', homeWin, scopeBoost, awayWin),
     teamBlock(game.away, 'blue', awayWin, awayBoost, homeWin),
   ];
+}
+
+function buildNautilus(game: any) {
+  return game?.nautilus || {
+    source: 'Aguardando dados',
+    sample: 0,
+    cards: [],
+    rows: [],
+  };
 }
 
 
@@ -633,6 +770,7 @@ export default function GameDetailsPage() {
   const [lineupSide, setLineupSide] = usePersistentState<LineupSide>(memoryPrefix + 'lineup-side', 'home');
   const [powerTab, setPowerTab] = usePersistentState<PowerTab>(memoryPrefix + 'power-tab', 'ranking');
   const [evMode, setEvMode] = usePersistentState<EvMode>(memoryPrefix + 'ev-mode', 'back');
+  const [livePeriod, setLivePeriod] = usePersistentState<LivePeriod>(memoryPrefix + 'live-period', 'total');
   const [countdownSeconds, setCountdownSeconds] = useState(() => parseCountdownToSeconds(game.countdown));
 
   useEffect(() => {
@@ -647,24 +785,35 @@ export default function GameDetailsPage() {
     return () => window.clearInterval(timer);
   }, [game.status]);
 
+  useEffect(() => {
+    if (!hasGame || game.status !== 'LIVE') return;
+    setActiveTopMode('live');
+    setActiveMarket('matchOdds');
+    setActiveTab('estatisticas');
+  }, [game.id, game.status, hasGame, setActiveMarket, setActiveTab, setActiveTopMode]);
+
   const displayCountdown = game.status === 'LIVE'
     ? game.countdown || '--:--:--'
-    : formatCountdownSeconds(countdownSeconds);
-  const matchOddsStats = buildMatchOddsStats(game, statScope);
-  const matchOddsAi = buildMatchOddsAi(game);
-  const goalsMarketStats = buildGoalsMarketStats(game);
-  const cornersMarketStats = buildCornersMarketStats(game);
-  const shotsMarketStats = buildShotsMarketStats(game);
-  const cardsMarketStats = buildCardsMarketStats(game);
-  const raceHomeRows = buildRace10Team(game, 'home', raceHomeFilter, raceHideNextHome, raceSameCompetitionHome);
-  const raceAwayRows = buildRace10Team(game, 'away', raceAwayFilter, raceHideNextAway, raceSameCompetitionAway);
-  const standingsRows = buildStandingsRows(game, standingsMode);
-  const h2hData = buildH2HRows(game, h2hMode);
-  const goalModeHomeRows = buildGoalModeRows(game, 'home');
-  const goalModeAwayRows = buildGoalModeRows(game, 'away');
-  const lineupAnalysis = buildLineupAnalysis(game);
-  const powerRankingRows = buildPowerRankingRows(game);
-  const expectedValueRows = buildExpectedValueRows(game, evMode);
+    : game.status === 'FT'
+      ? 'Encerrado'
+      : formatCountdownSeconds(countdownSeconds);
+  const matchTimeLabel = game.status === 'LIVE' ? game.minute || 'LIVE' : game.status === 'FT' ? 'Encerrado' : game.time;
+  const matchOddsStats: any[] = buildMatchOddsStats(game, statScope);
+  const nautilus: any = buildNautilus(game);
+  const matchOddsAi: any[] = buildMatchOddsAi(game);
+  const goalsMarketStats: any = buildGoalsMarketStats(game);
+  const cornersMarketStats: any = buildCornersMarketStats(game);
+  const shotsMarketStats: any = buildShotsMarketStats(game);
+  const cardsMarketStats: any = buildCardsMarketStats(game);
+  const raceHomeRows: any[] = buildRace10Team(game, 'home', raceHomeFilter, raceHideNextHome, raceSameCompetitionHome);
+  const raceAwayRows: any[] = buildRace10Team(game, 'away', raceAwayFilter, raceHideNextAway, raceSameCompetitionAway);
+  const standingsRows: any[] = buildStandingsRows(game, standingsMode);
+  const h2hData: any = buildH2HRows(game, h2hMode);
+  const goalModeHomeRows: any[] = buildGoalModeRows(game, 'home');
+  const goalModeAwayRows: any[] = buildGoalModeRows(game, 'away');
+  const lineupAnalysis: any = buildLineupAnalysis(game);
+  const powerRankingRows: any[] = buildPowerRankingRows(game);
+  const expectedValueRows: any[] = buildExpectedValueRows(game, evMode);
   const selectedLineup = lineupSide === 'home'
     ? { team: game.home, rows: lineupAnalysis.home, leaders: lineupAnalysis.homeLeaders, tone: 'home' }
     : { team: game.away, rows: lineupAnalysis.away, leaders: lineupAnalysis.awayLeaders, tone: 'away' };
@@ -696,7 +845,7 @@ export default function GameDetailsPage() {
           </span>
           <h2 style={{ margin: '8px 0', fontSize: 24 }}>Carregando análise do jogo...</h2>
           <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
-            Buscando odds e estatísticas no PocketBase.
+            Buscando odds e estatísticas.
           </p>
         </section>
       </BetLensShell>
@@ -718,7 +867,7 @@ export default function GameDetailsPage() {
           </span>
           <h2 style={{ margin: '8px 0', fontSize: 24 }}>Jogo real não encontrado</h2>
           <p style={{ margin: 0, color: '#9db6cc', fontWeight: 800 }}>
-            Esta página só abre quando o jogo vier do PocketBase/API com dados reais.
+            Esta página só abre quando o jogo estiver disponível com dados reais.
           </p>
         </section>
       </BetLensShell>
@@ -737,12 +886,12 @@ export default function GameDetailsPage() {
         body: JSON.stringify({
           gameId: params.id,
           question,
-          localContext: matchOddsAi.map((item) => item.title + ': ' + item.text).join('\n'),
+          localContext: matchOddsAi.map((item: { title: string; text: string }) => item.title + ': ' + item.text).join('\n'),
         }),
       });
       const data = await response.json();
       const sources = Array.isArray(data.sources) && data.sources.length
-        ? '\n\nFontes consultadas:\n' + data.sources.map((source: { title: string; url: string }) => '- ' + source.title + ': ' + source.url).join('\n')
+        ? '\n\nReferências da resposta:\n' + data.sources.map((source: { title: string; url: string }) => '- ' + source.title + ': ' + source.url).join('\n')
         : '';
       const warning = data.warning ? '\n\nObservação: ' + data.warning : '';
       setAbelAnswer((data.answer || buildAbelAnswer(game, question, matchOddsAi)) + sources + warning);
@@ -754,7 +903,7 @@ export default function GameDetailsPage() {
   }
 
   return (
-    <main className="detail-page">
+    <main className={activeTopMode === 'live' ? 'detail-page live-mode' : 'detail-page'}>
       <header className="topbar">
         <Link href="/pre-live" className="back">Voltar</Link>
         <div className="brand">
@@ -762,10 +911,24 @@ export default function GameDetailsPage() {
           <strong>BetLens</strong>
         </div>
         <div className="actions">
-          <button className={activeTopMode === 'ia' ? 'active' : ''} onClick={() => setActiveTopMode('ia')}>
+          <button
+            className={activeTopMode === 'ia' ? 'active' : ''}
+            onClick={() => {
+              setActiveTopMode('ia');
+              setActiveMarket('matchOdds');
+              setActiveTab('ia');
+            }}
+          >
             Análise IA
           </button>
-          <button className={activeTopMode === 'live' ? 'active live' : 'live'} onClick={() => setActiveTopMode('live')}>
+          <button
+            className={activeTopMode === 'live' ? 'active live' : 'live'}
+            onClick={() => {
+              setActiveTopMode('live');
+              setActiveMarket('matchOdds');
+              setActiveTab('estatisticas');
+            }}
+          >
             Live
           </button>
         </div>
@@ -785,7 +948,7 @@ export default function GameDetailsPage() {
           </article>
 
           <aside className="score-card">
-            <h3 className={game.status === 'LIVE' ? 'live-time' : ''}>{game.status === 'LIVE' ? game.minute || 'LIVE' : game.time}</h3>
+            <h3 className={game.status === 'LIVE' ? 'live-time' : ''}>{matchTimeLabel}</h3>
             <p><span className="clock-dot">◷</span> {displayCountdown}</p>
             <div className="draw"><span>X</span><b>{game.oddDraw}</b></div>
           </aside>
@@ -797,6 +960,114 @@ export default function GameDetailsPage() {
           </article>
         </div>
       </section>
+
+      {activeTopMode === 'live' && game.status === 'LIVE' && game.liveStats ? (
+        <>
+        <section className="live-premium-panel">
+          <div className="live-premium-top">
+            <span>AO VIVO</span>
+            <strong>{game.minute || game.liveStats.minute || 'LIVE'}</strong>
+            <em>{game.league}</em>
+          </div>
+
+          <div className="live-premium-scoreboard">
+            <article>
+              {game.homeLogo ? <img src={game.homeLogo} alt={game.home} /> : <span>{game.home.slice(0, 2).toUpperCase()}</span>}
+              <strong>{game.home}</strong>
+              <small>{game.oddHome}</small>
+            </article>
+
+            <div className="live-score-core">
+              <b>LIVE</b>
+              <strong>{game.minute || game.liveStats.minute || '0\''}</strong>
+              <span>Estatisticas reais em campo</span>
+            </div>
+
+            <article>
+              {game.awayLogo ? <img src={game.awayLogo} alt={game.away} /> : <span>{game.away.slice(0, 2).toUpperCase()}</span>}
+              <strong>{game.away}</strong>
+              <small>{game.oddAway}</small>
+            </article>
+          </div>
+
+          <div className="live-premium-tabs">
+            <button className={livePeriod === 'total' ? 'active' : ''} onClick={() => setLivePeriod('total')} type="button">Total</button>
+            <button className={livePeriod === 'first' ? 'active' : ''} onClick={() => setLivePeriod('first')} type="button">1º Tempo</button>
+            <button className={livePeriod === 'second' ? 'active' : ''} onClick={() => setLivePeriod('second')} type="button">2º Tempo</button>
+          </div>
+
+          <div className="live-field-card">
+            <div className="field-line center" />
+            <div className="field-box left" />
+            <div className="field-box right" />
+            <div
+              className="field-pressure"
+              style={{ left: Math.max(12, Math.min(78, liveShare(game.liveStats?.dangerousAttacks?.away, game.liveStats?.dangerousAttacks?.home))) + '%' }}
+            />
+            <div className="field-team home">
+              <strong>{game.home}</strong>
+              <span>{liveDisplay(game.liveStats?.dangerousAttacks?.home)}</span>
+            </div>
+            <div className="field-team away">
+              <strong>{game.away}</strong>
+              <span>{liveDisplay(game.liveStats?.dangerousAttacks?.away)}</span>
+            </div>
+            <div className="field-caption">
+              <span>Território por ataques perigosos</span>
+              <b>{liveStatLabel(game.liveStats?.dangerousAttacks)}</b>
+            </div>
+          </div>
+
+          <div className="live-premium-stats">
+            {buildLivePremiumRows(game, livePeriod).map((section) => (
+              <section key={section.group}>
+                <h3>{section.group}</h3>
+                {section.rows.map((row) => {
+                  const homePercent = liveShare(row.home, row.away);
+                  const awayPercent = 100 - homePercent;
+                  return (
+                    <div className="live-stat-row" key={row.label}>
+                      <div className="live-stat-values">
+                        <strong>{liveDisplay(row.home, row.suffix)}</strong>
+                        <span>{row.label}</span>
+                        <strong>{liveDisplay(row.away, row.suffix)}</strong>
+                      </div>
+                      <div className="live-stat-bars">
+                        <i className="home" style={{ width: homePercent + '%' }} />
+                        <i className="away" style={{ width: awayPercent + '%' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            ))}
+          </div>
+        </section>
+
+        <section className="live-stats-strip" hidden>
+          <article>
+            <span>Posse real</span>
+            <strong>{liveStatLabel(game.liveStats.possession, '%')}</strong>
+            <p>{game.home} x {game.away}</p>
+          </article>
+          <article>
+            <span>Escanteios</span>
+            <strong>{liveStatLabel(game.liveStats.corners)}</strong>
+            <p>Atualizado pelo jogo ao vivo</p>
+          </article>
+          <article>
+            <span>Finalizações</span>
+            <strong>{liveStatLabel(game.liveStats.shots)}</strong>
+            <p>Volume ofensivo real</p>
+          </article>
+          <article>
+            <span>Ataques perigosos</span>
+            <strong>{liveStatLabel(game.liveStats.dangerousAttacks)}</strong>
+            <p>Pressão atual da partida</p>
+          </article>
+        </section>
+        </>
+      ) : null}
 
       <nav className="market-buttons">
         {marketButtons.map((button) => (
@@ -823,7 +1094,40 @@ export default function GameDetailsPage() {
       </nav>
 
       <section className="content">
-        {activeMarket === 'matchOdds' && activeTab === 'estatisticas' ? (
+        {activeMarket === 'nautilus' ? (
+          <div className="nautilus-panel">
+            <section className="nautilus-head">
+              <div>
+                <span>Radar</span>
+                <h2>Central de Pré-Análise</h2>
+                <p>Match Odds, Over/Under e BTTS organizados com os dados internos da análise pré-live.</p>
+              </div>
+              <strong>{nautilus.sample || 0} jogos no recorte</strong>
+            </section>
+
+            <div className="nautilus-cards">
+              {nautilus.cards.map((card: any) => (
+                <article className={'nautilus-card ' + (card.tone || 'gold')} key={card.title}>
+                  <span>{card.title}</span>
+                  <strong>{card.main}</strong>
+                  <p>{card.detail}</p>
+                </article>
+              ))}
+            </div>
+
+            <section className="nautilus-odds">
+              <h3>Odds de Referência</h3>
+              <div>
+                {nautilus.rows.map(([label, value]: [string, string]) => (
+                  <article key={label}>
+                    <span>{label}</span>
+                    <strong>{value}</strong>
+                  </article>
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : activeMarket === 'matchOdds' && activeTab === 'estatisticas' ? (
           <div className="matchodds-stats">
             <div className="stat-scope-tabs">
               {[
@@ -842,12 +1146,12 @@ export default function GameDetailsPage() {
             </div>
 
             {matchOddsStats
-              .filter((team, index) => statScope === 'geral' || (statScope === 'casa' ? index === 0 : index === 1))
-              .map((team) => (
+              .filter((team: any, index: number) => statScope === 'geral' || (statScope === 'casa' ? index === 0 : index === 1))
+              .map((team: any) => (
               <section className={'mo-block ' + team.tone} key={team.name}>
                 <h3>Geral {team.name}</h3>
                 <div className="mo-grid general">
-                  {team.general.map(([label, value]) => (
+                  {team.general.map(([label, value]: [string, string]) => (
                     <div key={label}>
                       <span>{label}</span>
                       <strong>{value}</strong>
@@ -857,7 +1161,7 @@ export default function GameDetailsPage() {
 
                 <h3>1º Tempo</h3>
                 <div className="mo-grid half">
-                  {team.first.map(([label, value]) => (
+                  {team.first.map(([label, value]: [string, string]) => (
                     <div key={label}>
                       <span>{label}</span>
                       <strong>{value}</strong>
@@ -867,7 +1171,7 @@ export default function GameDetailsPage() {
 
                 <h3>2º Tempo</h3>
                 <div className="mo-grid half">
-                  {team.second.map(([label, value]) => (
+                  {team.second.map(([label, value]: [string, string]) => (
                     <div key={label}>
                       <span>{label}</span>
                       <strong>{value}</strong>
@@ -879,15 +1183,15 @@ export default function GameDetailsPage() {
                 <div className="goal-time-table">
                   <div className="goal-head">
                     <span>Status</span>
-                    {team.goals.map(([range]) => <span key={range}>{range}</span>)}
+                    {team.goals.map(([range]: [string, number, number]) => <span key={range}>{range}</span>)}
                   </div>
                   <div>
                     <strong>Marcou</strong>
-                    {team.goals.map(([range, marked]) => <b className="good" key={range + 'm'}>{marked}</b>)}
+                    {team.goals.map(([range, marked]: [string, number, number]) => <b className="good" key={range + 'm'}>{marked}</b>)}
                   </div>
                   <div>
                     <strong>Sofreu</strong>
-                    {team.goals.map(([range, , conceded]) => <b className="bad" key={range + 's'}>{conceded}</b>)}
+                    {team.goals.map(([range, , conceded]: [string, number, number]) => <b className="bad" key={range + 's'}>{conceded}</b>)}
                   </div>
                 </div>
               </section>
@@ -963,9 +1267,9 @@ export default function GameDetailsPage() {
                       </div>
                       <div className="ev-game-lines">
                         <strong>Odd Mercado (Atual)</strong>
-                        {row.cells.map((cell) => <span key={cell.label + 'odd'}>{cell.odd.toFixed(2)}</span>)}
+                        {row.cells.map((cell: any) => <span key={cell.label + 'odd'}>{cell.odd.toFixed(2)}</span>)}
                         <strong>Odd Justa</strong>
-                        {row.cells.map((cell) => <span key={cell.label + 'fair'}>{cell.fairOdd.toFixed(2)}</span>)}
+                        {row.cells.map((cell: any) => <span key={cell.label + 'fair'}>{cell.fairOdd.toFixed(2)}</span>)}
                         <strong className="ev-label">
                           Valor Esperado{' '}
                           <span
@@ -986,7 +1290,7 @@ export default function GameDetailsPage() {
                             ({evMode === 'back' ? 'Back' : 'Lay'})
                           </span>
                         </strong>
-                        {row.cells.map((cell) => (
+                        {row.cells.map((cell: any) => (
                           <span className={cell.ev >= 0 ? 'positive' : 'negative'} key={cell.label + 'ev'}>
                             {cell.ev.toFixed(2)}
                           </span>
@@ -1013,10 +1317,10 @@ export default function GameDetailsPage() {
               <article>
                 <h3>{selectedLineup.team}</h3>
                 <div><span>Força provável dos titulares</span><b>{selectedLineup.leaders.starterScore}%</b></div>
-                <div><span>Artilheiro monitorado</span><b>{selectedLineup.leaders.scorer.name}</b></div>
-                <div><span>Líder em assistências</span><b>{selectedLineup.leaders.assister.name}</b></div>
-                <div><span>Melhor defensor</span><b>{selectedLineup.leaders.defender.name}</b></div>
-                <div><span>Goleiro provável</span><b>{selectedLineup.leaders.keeper.name}</b></div>
+                <div><span>Artilheiro monitorado</span><b>{selectedLineup.leaders.scorer?.name || 'Aguardando dados'}</b></div>
+                <div><span>Líder em assistências</span><b>{selectedLineup.leaders.assister?.name || 'Aguardando dados'}</b></div>
+                <div><span>Melhor defensor</span><b>{selectedLineup.leaders.defender?.name || 'Aguardando dados'}</b></div>
+                <div><span>Goleiro provável</span><b>{selectedLineup.leaders.keeper?.name || 'Aguardando dados'}</b></div>
               </article>
             </div>
 
@@ -1044,7 +1348,7 @@ export default function GameDetailsPage() {
                   <span>CV</span>
                   <span>Idade</span>
                 </div>
-                {selectedLineup.rows.map((player) => (
+                {selectedLineup.rows.map((player: any) => (
                   <div key={player.team + player.name}>
                     <span>{player.number}</span>
                     <strong>{player.name}</strong>
@@ -1192,7 +1496,7 @@ export default function GameDetailsPage() {
             <div className="h2h-last">
               <span>Últimas 5 partidas</span>
               <div>
-                {h2hData.rows.slice(0, 5).map((row, index) => (
+                {h2hData.rows.slice(0, 5).map((row: any, index: number) => (
                   <i className={row.winner === game.home ? 'home' : row.winner === game.away ? 'away' : 'draw'} key={index} />
                 ))}
               </div>
@@ -1206,7 +1510,7 @@ export default function GameDetailsPage() {
                 <span>Placar HT (1º Tempo)</span>
                 <span>Placar FT (Jogo Inteiro)</span>
               </div>
-              {(h2hShowAll ? h2hData.rows.slice(0, 20) : h2hData.rows.slice(0, 10)).map((row) => (
+              {(h2hShowAll ? h2hData.rows.slice(0, 20) : h2hData.rows.slice(0, 10)).map((row: any) => (
                 <div key={row.date + row.homeTeam + row.awayTeam}>
                   <span>{row.date}</span>
                   <span>{row.competition}</span>
@@ -1287,7 +1591,7 @@ export default function GameDetailsPage() {
                 {!standingsRows.length ? (
                   <div className="standings-empty">
                     <strong>Sem classificação disponível</strong>
-                    <span>Quando houver jogos históricos suficientes no PocketBase, a tabela será montada automaticamente.</span>
+                    <span>Quando houver jogos históricos suficientes, a tabela será montada automaticamente.</span>
                   </div>
                 ) : standingsRows.map((row) => (
                   <div className={row.isHome ? 'home-team-row' : row.isAway ? 'away-team-row' : ''} key={row.team}>
@@ -1321,7 +1625,7 @@ export default function GameDetailsPage() {
                     <span>Marcados</span>
                     <span>Sofridos</span>
                   </div>
-                  {block.rows.map(([label, marked, suffered]) => (
+                  {block.rows.map(([label, marked, suffered]: [string, number, number]) => (
                     <div key={label}>
                       <strong>{label}</strong>
                       <b className="marked">{marked}</b>
@@ -1364,10 +1668,10 @@ export default function GameDetailsPage() {
                   </div>
 
                   <div className="goal-card-grid">
-                    {goalsMarketStats.total.map((card) => (
+                    {goalsMarketStats.total.map((card: any) => (
                       <article className="goal-stat-card" key={card.title}>
                         <h4>{card.title}</h4>
-                        {card.rows.map(([label, value]) => (
+                        {card.rows.map(([label, value]: [string, string]) => (
                           <div key={label}>
                             <span>{label}</span>
                             <b className={percentTone(Number(value))}>{value}%</b>
@@ -1387,10 +1691,10 @@ export default function GameDetailsPage() {
                   </div>
 
                   <div className="goal-card-grid halves">
-                    {goalsMarketStats.halves.map((card) => (
+                    {goalsMarketStats.halves.map((card: any) => (
                       <article className="goal-stat-card" key={card.title}>
                         <h4>{card.title}</h4>
-                        {card.rows.map(([label, value]) => (
+                        {card.rows.map(([label, value]: [string, string]) => (
                           <div key={label}>
                             <span>{label}</span>
                             <b className={percentTone(Number(value))}>{value}%</b>
@@ -1413,10 +1717,10 @@ export default function GameDetailsPage() {
                 </div>
 
                 <div className="goal-card-grid">
-                  {shotsMarketStats.map((card) => (
+                  {shotsMarketStats.map((card: any) => (
                     <article className="goal-stat-card" key={card.title}>
                       <h4>{card.title}</h4>
-                      {card.rows.map(([label, value]) => {
+                      {card.rows.map(([label, value]: [string, string]) => {
                         const numeric = Number(String(value).replace(',', '.'));
                         const positive = label.includes('a favor') || label.includes('Finalizações');
                         const tone = positive ? (numeric >= 8 || numeric >= 1.6 ? 'high' : numeric >= 4 || numeric >= 1 ? 'mid' : 'low') : (numeric <= 0.8 ? 'high' : numeric <= 1.4 ? 'mid' : 'low');
@@ -1443,10 +1747,10 @@ export default function GameDetailsPage() {
                 </div>
 
                 <div className="goal-card-grid">
-                  {cornersMarketStats.map((card) => (
+                  {cornersMarketStats.map((card: any) => (
                     <article className="goal-stat-card" key={card.title}>
                       <h4>{card.title}</h4>
-                      {card.rows.map(([label, value]) => {
+                      {card.rows.map(([label, value]: [string, string]) => {
                         const numeric = Number(String(value).replace('%', '').replace(',', '.'));
                         const isPercent = String(value).includes('%');
                         return (
@@ -1472,10 +1776,10 @@ export default function GameDetailsPage() {
                 </div>
 
                 <div className="goal-card-grid">
-                  {cardsMarketStats.map((card) => (
+                  {cardsMarketStats.map((card: any) => (
                     <article className="goal-stat-card" key={card.title}>
                       <h4>{card.title}</h4>
-                      {card.rows.map(([label, value]) => {
+                      {card.rows.map(([label, value]: [string, string]) => {
                         const numeric = Number(String(value).replace('%', '').replace(',', '.'));
                         const isPercent = String(value).includes('%');
                         return (
@@ -1572,7 +1876,7 @@ export default function GameDetailsPage() {
           <>
             <h2>O que a Inteligência Artificial tem a dizer sobre este jogo?</h2>
             <div className="insights">
-              {(activeMarket === 'matchOdds' && activeTab === 'ia' ? matchOddsAi : game.insights).map((item) => (
+              {(activeMarket === 'matchOdds' && activeTab === 'ia' ? matchOddsAi : game.insights).map((item: any) => (
                 <article className={item.type === 'yellow' ? 'yellow' : ''} key={item.title}>
                   <strong>{item.title}</strong>
                   <p>{item.text}</p>
@@ -2070,6 +2374,399 @@ export default function GameDetailsPage() {
           grid-template-columns: 1fr 38px 1fr;
         }
 
+        .live-mode .market-buttons,
+        .live-mode .tabs,
+        .live-mode .content {
+          display: none;
+        }
+
+        .live-premium-panel {
+          max-width: 720px;
+          margin: 16px auto 28px;
+          border: 1px solid rgba(25, 245, 141, 0.22);
+          border-radius: 18px;
+          background: linear-gradient(180deg, #07110e 0%, #050807 100%);
+          box-shadow: 0 26px 80px rgba(0, 0, 0, 0.48);
+          overflow: hidden;
+        }
+
+        .live-premium-top {
+          min-height: 42px;
+          padding: 10px 16px;
+          display: grid;
+          grid-template-columns: 1fr auto 1fr;
+          align-items: center;
+          gap: 12px;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .live-premium-top span {
+          justify-self: start;
+          border-radius: 999px;
+          background: rgba(239, 68, 68, 0.16);
+          color: #ff6464;
+          padding: 5px 10px;
+          font-size: 10px;
+          font-weight: 950;
+          text-transform: uppercase;
+        }
+
+        .live-premium-top strong {
+          color: #19f58d;
+          font-size: 12px;
+          font-weight: 950;
+        }
+
+        .live-premium-top em {
+          justify-self: end;
+          color: #9db6cc;
+          font-size: 11px;
+          font-style: normal;
+          font-weight: 850;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .live-premium-scoreboard {
+          padding: 18px 18px 14px;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr);
+          gap: 14px;
+          align-items: center;
+        }
+
+        .live-premium-scoreboard article {
+          display: grid;
+          justify-items: center;
+          gap: 8px;
+          min-width: 0;
+        }
+
+        .live-premium-scoreboard img,
+        .live-premium-scoreboard article > span {
+          width: 46px;
+          height: 46px;
+          border-radius: 50%;
+          display: grid;
+          place-items: center;
+          background: rgba(25, 245, 141, 0.12);
+          border: 1px solid rgba(25, 245, 141, 0.28);
+          color: #19f58d;
+          font-size: 12px;
+          font-weight: 950;
+          object-fit: contain;
+        }
+
+        .live-premium-scoreboard article strong {
+          color: #f8fafc;
+          font-size: 13px;
+          font-weight: 950;
+          text-align: center;
+          line-height: 1.2;
+        }
+
+        .live-premium-scoreboard small {
+          color: #e5d36a;
+          font-weight: 950;
+        }
+
+        .live-score-core {
+          min-height: 116px;
+          border-radius: 16px;
+          background: radial-gradient(circle at center, rgba(25, 245, 141, 0.12), rgba(3, 8, 6, 0.92));
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          display: grid;
+          place-items: center;
+          padding: 12px;
+          text-align: center;
+        }
+
+        .live-score-core b {
+          color: #ff6464;
+          font-size: 10px;
+          font-weight: 950;
+          letter-spacing: 0;
+        }
+
+        .live-score-core strong {
+          color: #fff;
+          font-size: 34px;
+          font-weight: 950;
+        }
+
+        .live-score-core span {
+          color: #9db6cc;
+          font-size: 11px;
+          font-weight: 850;
+        }
+
+        .live-premium-tabs {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 7px;
+          padding: 10px 14px;
+          background: rgba(255, 255, 255, 0.025);
+          border-top: 1px solid rgba(255, 255, 255, 0.06);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .live-premium-tabs button {
+          min-height: 34px;
+          border: 0;
+          border-radius: 8px;
+          background: rgba(148, 163, 184, 0.10);
+          color: #9db6cc;
+          font-size: 11px;
+          font-weight: 950;
+          cursor: pointer;
+          transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
+        }
+
+        .live-premium-tabs button:hover {
+          transform: translateY(-1px);
+          background: rgba(25, 245, 141, 0.18);
+          color: #d8e4ee;
+        }
+
+        .live-premium-tabs button.active {
+          background: #19c97f;
+          color: #03100a;
+        }
+
+        .live-field-card {
+          position: relative;
+          min-height: 176px;
+          margin: 12px 14px 4px;
+          border: 1px solid rgba(25, 245, 141, 0.20);
+          border-radius: 16px;
+          overflow: hidden;
+          background:
+            linear-gradient(90deg, rgba(25, 245, 141, 0.08) 0 1px, transparent 1px 100%),
+            linear-gradient(0deg, rgba(25, 245, 141, 0.08) 0 1px, transparent 1px 100%),
+            radial-gradient(circle at 50% 50%, rgba(25, 245, 141, 0.10), transparent 18%),
+            linear-gradient(135deg, rgba(3, 28, 17, 0.96), rgba(2, 16, 12, 0.98));
+          background-size: 28px 28px, 28px 28px, auto, auto;
+        }
+
+        .field-line.center {
+          position: absolute;
+          inset: 0 auto 0 50%;
+          width: 1px;
+          background: rgba(216, 228, 238, 0.22);
+        }
+
+        .field-line.center::after {
+          content: '';
+          position: absolute;
+          top: 50%;
+          left: 50%;
+          width: 64px;
+          height: 64px;
+          border: 1px solid rgba(216, 228, 238, 0.20);
+          border-radius: 50%;
+          transform: translate(-50%, -50%);
+        }
+
+        .field-box {
+          position: absolute;
+          top: 38px;
+          width: 72px;
+          height: 100px;
+          border: 1px solid rgba(216, 228, 238, 0.18);
+        }
+
+        .field-box.left {
+          left: 0;
+          border-left: 0;
+          border-radius: 0 12px 12px 0;
+        }
+
+        .field-box.right {
+          right: 0;
+          border-right: 0;
+          border-radius: 12px 0 0 12px;
+        }
+
+        .field-pressure {
+          position: absolute;
+          top: 50%;
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: #e5d36a;
+          box-shadow: 0 0 0 7px rgba(229, 211, 106, 0.16), 0 0 32px rgba(229, 211, 106, 0.55);
+          transform: translate(-50%, -50%);
+          transition: left 0.2s ease;
+        }
+
+        .field-team {
+          position: absolute;
+          top: 14px;
+          display: grid;
+          gap: 3px;
+          max-width: 42%;
+        }
+
+        .field-team.home {
+          left: 14px;
+        }
+
+        .field-team.away {
+          right: 14px;
+          text-align: right;
+        }
+
+        .field-team strong {
+          color: #fff;
+          font-size: 12px;
+          font-weight: 950;
+        }
+
+        .field-team span {
+          color: #19f58d;
+          font-size: 18px;
+          font-weight: 950;
+        }
+
+        .field-caption {
+          position: absolute;
+          left: 14px;
+          right: 14px;
+          bottom: 12px;
+          min-height: 34px;
+          border-radius: 10px;
+          background: rgba(2, 8, 6, 0.72);
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 0 12px;
+        }
+
+        .field-caption span {
+          color: #9db6cc;
+          font-size: 11px;
+          font-weight: 900;
+        }
+
+        .field-caption b {
+          color: #e5d36a;
+          font-size: 12px;
+          font-weight: 950;
+        }
+
+        .live-premium-stats {
+          padding: 12px 16px 18px;
+          display: grid;
+          gap: 12px;
+        }
+
+        .live-premium-stats section {
+          display: grid;
+          gap: 10px;
+        }
+
+        .live-premium-stats h3 {
+          margin: 0;
+          color: #9db6cc;
+          font-size: 11px;
+          font-weight: 950;
+          text-transform: uppercase;
+        }
+
+        .live-stat-row {
+          display: grid;
+          gap: 5px;
+        }
+
+        .live-stat-values {
+          display: grid;
+          grid-template-columns: 64px minmax(0, 1fr) 64px;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .live-stat-values strong {
+          color: #fff;
+          font-size: 14px;
+          font-weight: 950;
+        }
+
+        .live-stat-values strong:last-child {
+          text-align: right;
+        }
+
+        .live-stat-values span {
+          color: #d8e4ee;
+          font-size: 11px;
+          font-weight: 950;
+          text-align: center;
+          text-transform: uppercase;
+        }
+
+        .live-stat-bars {
+          position: relative;
+          height: 8px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.08);
+          overflow: hidden;
+          display: flex;
+        }
+
+        .live-stat-bars i {
+          display: block;
+          height: 100%;
+        }
+
+        .live-stat-bars .home {
+          background: #19f58d;
+        }
+
+        .live-stat-bars .away {
+          background: #ef4444;
+        }
+
+        .live-stats-strip {
+          max-width: 1460px;
+          margin: 14px auto 0;
+          padding: 0 16px;
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 10px;
+        }
+
+        .live-stats-strip article {
+          border: 1px solid rgba(25, 245, 141, 0.24);
+          border-radius: 12px;
+          background: rgba(7, 19, 31, 0.92);
+          padding: 14px;
+          box-shadow: 0 18px 45px rgba(0, 0, 0, 0.24);
+        }
+
+        .live-stats-strip span {
+          display: block;
+          color: #e5d36a;
+          font-size: 11px;
+          font-weight: 950;
+          text-transform: uppercase;
+        }
+
+        .live-stats-strip strong {
+          display: block;
+          margin-top: 6px;
+          color: #19f58d;
+          font-size: 22px;
+          font-weight: 950;
+        }
+
+        .live-stats-strip p {
+          margin: 5px 0 0;
+          color: #9db6cc;
+          font-size: 12px;
+          font-weight: 800;
+        }
+
         .market-buttons,
         .tabs {
           display: flex;
@@ -2108,6 +2805,30 @@ export default function GameDetailsPage() {
           max-width: 1460px;
           margin: 0 auto;
           padding: 16px;
+        }
+
+        @media (max-width: 900px) {
+          .live-premium-panel {
+            max-width: calc(100% - 24px);
+          }
+
+          .live-premium-scoreboard {
+            grid-template-columns: 1fr;
+          }
+
+          .live-score-core {
+            order: -1;
+          }
+
+          .live-stats-strip {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+
+        @media (max-width: 560px) {
+          .live-stats-strip {
+            grid-template-columns: 1fr;
+          }
         }
 
 
@@ -3433,6 +4154,141 @@ export default function GameDetailsPage() {
           gap: 12px;
         }
 
+        .nautilus-panel {
+          display: grid;
+          gap: 14px;
+        }
+
+        .nautilus-head {
+          border-radius: 16px;
+          border: 1px solid rgba(25,245,141,0.24);
+          background: linear-gradient(135deg, rgba(25,245,141,0.12), rgba(9,27,43,0.94));
+          padding: 18px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 18px;
+        }
+
+        .nautilus-head span {
+          color: #e7d35b;
+          font-size: 11px;
+          font-weight: 950;
+          text-transform: uppercase;
+        }
+
+        .nautilus-head h2 {
+          margin: 6px 0 0;
+          text-align: left;
+          color: white;
+          font-size: 22px;
+          font-weight: 950;
+        }
+
+        .nautilus-head p {
+          margin: 8px 0 0;
+          color: #d8e4ee;
+          font-size: 13px;
+          font-weight: 850;
+        }
+
+        .nautilus-head strong {
+          min-width: 150px;
+          height: 42px;
+          border-radius: 999px;
+          background: rgba(25,245,141,0.14);
+          border: 1px solid rgba(25,245,141,0.32);
+          color: #19f58d;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 12px;
+          font-weight: 950;
+        }
+
+        .nautilus-cards {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 12px;
+        }
+
+        .nautilus-card,
+        .nautilus-odds {
+          border-radius: 16px;
+          border: 1px solid rgba(148,163,184,0.22);
+          background: rgba(9,27,43,0.86);
+          padding: 16px;
+        }
+
+        .nautilus-card.green {
+          border-color: rgba(25,245,141,0.32);
+          background: linear-gradient(135deg, rgba(25,245,141,0.10), rgba(9,27,43,0.88));
+        }
+
+        .nautilus-card.gold {
+          border-color: rgba(231,211,91,0.32);
+          background: linear-gradient(135deg, rgba(231,211,91,0.10), rgba(9,27,43,0.88));
+        }
+
+        .nautilus-card span {
+          color: #e7d35b;
+          font-size: 11px;
+          font-weight: 950;
+          text-transform: uppercase;
+        }
+
+        .nautilus-card strong {
+          display: block;
+          margin-top: 8px;
+          color: white;
+          font-size: 18px;
+          font-weight: 950;
+        }
+
+        .nautilus-card p {
+          margin: 10px 0 0;
+          color: #d8e4ee;
+          font-size: 12px;
+          line-height: 1.45;
+          font-weight: 850;
+        }
+
+        .nautilus-odds h3 {
+          margin: 0 0 12px;
+          color: #e7d35b;
+          font-size: 15px;
+          font-weight: 950;
+        }
+
+        .nautilus-odds > div {
+          display: grid;
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          gap: 8px;
+        }
+
+        .nautilus-odds article {
+          min-height: 58px;
+          border-radius: 12px;
+          border: 1px solid rgba(148,163,184,0.18);
+          background: rgba(4,12,24,0.72);
+          display: grid;
+          place-items: center;
+          text-align: center;
+          padding: 8px;
+        }
+
+        .nautilus-odds span {
+          color: #d8e4ee;
+          font-size: 10px;
+          font-weight: 950;
+        }
+
+        .nautilus-odds strong {
+          color: #19f58d;
+          font-size: 15px;
+          font-weight: 950;
+        }
+
         .goals-market-stats {
           display: grid;
           gap: 14px;
@@ -4003,8 +4859,15 @@ export default function GameDetailsPage() {
           .topbar,
           .teams,
           .insights,
-          .stats {
+          .stats,
+          .nautilus-head,
+          .nautilus-cards,
+          .nautilus-odds > div {
             grid-template-columns: 1fr;
+          }
+
+          .nautilus-head {
+            display: grid;
           }
 
           .topbar {
@@ -4023,3 +4886,4 @@ export default function GameDetailsPage() {
     </main>
   );
 }
+
